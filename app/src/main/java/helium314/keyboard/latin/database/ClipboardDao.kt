@@ -254,7 +254,7 @@ class ClipboardDao private constructor(private val db: Database) {
     }
 
     private fun deleteFilesIfUnreferencedInternal(filenames: List<String>) {
-        if (filenames.isEmpty() || !::clipFilesDir.isInitialized) return
+        if (filenames.isEmpty() || !isClipFilesDirInitialized()) return
         val activeFilenames = cache.mapNotNullTo(HashSet()) { it.filename }
         filenames.forEach { name ->
             if (name !in activeFilenames) {
@@ -352,6 +352,8 @@ class ClipboardDao private constructor(private val db: Database) {
         private var instance: ClipboardDao? = null
         lateinit var clipFilesDir: File
             private set
+
+        private fun isClipFilesDirInitialized() = ::clipFilesDir.isInitialized
 
         /** Returns the instance or creates a new one. Returns null if instance can't be created (e.g. no access to db due to device being locked) */
         fun getInstance(context: Context): ClipboardDao? {
