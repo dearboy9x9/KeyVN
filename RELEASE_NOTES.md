@@ -20,7 +20,7 @@ https://github.com/user-attachments/assets/9f483e15-dd75-41f2-b7e9-be38c3e8c1d3
 
 ---
 
-## ✨ Tính năng nổi bật (đến v1.4.0)
+## ✨ Tính năng nổi bật (đến v1.5.0)
 
 | Nhóm tính năng | Chi tiết |
 |---|---|
@@ -30,7 +30,8 @@ https://github.com/user-attachments/assets/9f483e15-dd75-41f2-b7e9-be38c3e8c1d3
 | **🧮 Tính nhẩm trực tiếp sau dấu `=`** | Gõ phép tính bất kỳ ngay trong ô chat rồi bấm `=` để ra kết quả tức thì (VD: `150k*4=600.000`, `2tr-350k=1.650.000`, `1.200.000*10%=120.000`), hỗ trợ `k`, `tr`, `%`, dấu chấm hàng nghìn, phẩy thập phân và tính nối tiếp. |
 | **🌐 Thanh dịch trực tiếp tích hợp 6 chiều** | Thanh dịch tích hợp ngay trên bàn phím, hỗ trợ dịch nhanh 6 chiều **Việt ⇄ Anh ⇄ Trung** và nút **Dịch Clipboard** 1 chạm để thay thế hoặc chèn thẳng vào ô nhập liệu. |
 | **🔊 Âm thanh phím cơ thật `Leobog HI8SE`** | Cắt trực tiếp từ bộ âm phím cơ thật **Leobog HI8SE** (4 biến thể phím chữ xoay vòng ngẫu nhiên + âm riêng cho Space, Backspace, Enter) cho cảm giác gõ trầm ấm, sống động; đi kèm chế độ **Êm đồng bộ theo phím chữ** không còn tiếng tạch tạch khó chịu. |
-| **🎨 Giao diện tối giản & Tiện ích toàn diện** | Giao diện **Sáng / Tối tối giản hiện đại**, nhập liệu giọng nói, lịch sử Clipboard có ghim, từ điển cá nhân gõ tắt, vuốt phím Space di chuyển con trỏ mượt mà, và **Sao lưu / Khôi phục** toàn bộ cài đặt + từ đã học chỉ với 1 chạm. |
+| **📋 Chọn nhiều & xóa tùy chọn Clipboard (kèm Hoàn tác)** | Chế độ chọn nhiều mục để xóa nhanh trong lịch sử Clipboard với nút **Chọn chưa ghim** (bảo vệ mục đã ghim), thanh **↩️ Hoàn tác** 1 chạm phòng xóa nhầm và cơ chế chặn nội dung vừa xóa tự xuất hiện lại từ bộ nhớ tạm hệ thống. |
+| **🎨 Giao diện tối giản & Tiện ích toàn diện** | Giao diện **Sáng / Tối tối giản hiện đại**, nhập liệu giọng nói, từ điển cá nhân gõ tắt, vuốt phím Space di chuyển con trỏ mượt mà, và **Sao lưu / Khôi phục** toàn bộ cài đặt + từ đã học chỉ với 1 chạm. |
 | **🔄 Kiểm tra cập nhật 1 chạm ngay trong Cài đặt** | Kiểm tra bản phát hành mới nhất trực tiếp từ GitHub Releases ngay trong Cài đặt, tự động chọn đúng tệp APK theo chip máy và mở trình duyệt tải cài đè an toàn. |
 
 ---

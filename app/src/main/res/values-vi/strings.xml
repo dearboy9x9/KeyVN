@@ -179,7 +179,7 @@
     <string name="layout_symbols_arabic" tools:keep="@string/layout_symbols_arabic">Ký hiệu (tiếng Ả Rập)</string>
     <string name="layout_symbols_shifted" tools:keep="@string/layout_symbols_shifted">Ký hiệu khác</string>
     <string name="layout_number_row_basic" tools:keep="@string/layout_number_row_basic">Số hàng (cơ bản)</string>
-    <string name="abbreviation_unit_minutes">nhỏ nhất %s</string>
+    <string name="abbreviation_unit_minutes">%s phút</string>
     <string name="dictionary_settings_category">Từ điển</string>
     <string name="prefs_force_incognito_mode_summary">Tắt trình học từ mới</string>
     <string name="layout_number_row" tools:keep="@string/layout_number_row">Số hàng</string>
@@ -244,4 +244,21 @@
     <string name="update_error_not_found">Chưa tìm thấy bản phát hành nào trên GitHub.</string>
     <string name="update_error_unknown">Không thể kiểm tra cập nhật lúc này. Bạn có thể mở trang tải thủ công bên dưới.</string>
     <string name="update_open_browser_error">Không tìm thấy trình duyệt để mở liên kết</string>
+    <string name="settings_category_clipboard_history">Lịch sử Clipboard</string>
+    <string name="enable_clipboard_history">Bật lịch sử Clipboard</string>
+    <string name="enable_clipboard_history_summary">Khi tắt, nút Clipboard sẽ dán trực tiếp nội dung vừa sao chép</string>
+    <string name="clipboard_history_retention_time">Tự động xóa mục chưa ghim sau</string>
+    <string name="clipboard_history_pinned_first">Hiển thị mục đã ghim lên trên cùng</string>
+    <string name="clipboard_history_files">Lưu ảnh và tệp vào lịch sử Clipboard</string>
+    <string name="clipboard_history_max_file_size">Giới hạn dung lượng tệp Clipboard</string>
+    <string name="clear_clipboard" tools:keep="@string/clear_clipboard">Xóa tất cả mục chưa ghim</string>
+    <string name="close_history" tools:keep="@string/close_history">Đóng lịch sử Clipboard</string>
+    <string name="clipboard_select_mode">Chọn nhiều để xóa</string>
+    <string name="clipboard_select_unpinned">Chọn chưa ghim</string>
+    <string name="clipboard_deselect_all">Bỏ chọn</string>
+    <string name="clipboard_delete_selected_count">Xóa (%1$d)</string>
+    <string name="clipboard_selection_cancel">Hủy</string>
+    <string name="clipboard_deleted_count_message">Đã xóa %1$d mục</string>
+    <string name="clipboard_undo_button">↩️ Hoàn tác</string>
+    <string name="clipboard_delete_item">Xóa mục này</string>
 </resources>

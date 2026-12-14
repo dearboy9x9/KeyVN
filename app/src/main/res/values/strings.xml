@@ -1338,5 +1338,15 @@ New dictionary:
     <string name="update_error_unknown">Could not check for updates right now. You can open the download page manually.</string>
     <string name="update_open_browser_error">No browser app found to open this link</string>
 
+    <!-- Clipboard multi-select deletion and undo -->
+    <string name="clipboard_select_mode">Select items to delete</string>
+    <string name="clipboard_select_unpinned">Select unpinned</string>
+    <string name="clipboard_deselect_all">Deselect</string>
+    <string name="clipboard_delete_selected_count">Delete (%1$d)</string>
+    <string name="clipboard_selection_cancel">Cancel</string>
+    <string name="clipboard_deleted_count_message">Deleted %1$d item(s)</string>
+    <string name="clipboard_undo_button">↩️ Undo</string>
+    <string name="clipboard_delete_item">Delete item</string>
+
     <!-- new strings should go above the section for gesture data gathering -->
 </resources>

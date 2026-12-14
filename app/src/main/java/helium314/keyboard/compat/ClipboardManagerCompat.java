@@ -13,21 +13,31 @@ public class ClipboardManagerCompat {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             try {
                 cm.clearPrimaryClip();
+                return;
             } catch (Exception e) {
                 // workaround for system-caused crash in https://github.com/HeliBorg/HeliBoard/issues/203
-                cm.setPrimaryClip(ClipData.newPlainText("", ""));
             }
-        } else {
+        }
+        try {
             cm.setPrimaryClip(ClipData.newPlainText("", ""));
+        } catch (Exception ignored) {
+            // Ignore OEM/Android background clipboard restrictions safely
         }
     }
 
-    public static Long getClipTimestamp(ClipData cd) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+    public static long getRawClipTimestamp(ClipData cd) {
+        if (cd != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && cd.getDescription() != null) {
             final long timestamp = cd.getDescription().getTimestamp();
-            if (timestamp > 0) // timestamp is 0 if not set
+            if (timestamp > 0)
                 return timestamp;
         }
+        return 0L;
+    }
+
+    public static Long getClipTimestamp(ClipData cd) {
+        final long timestamp = getRawClipTimestamp(cd);
+        if (timestamp > 0)
+            return timestamp;
         return System.currentTimeMillis();
     }
 

@@ -8,4 +8,6 @@ interface OnKeyEventListener {
 
     fun onKeyUp(clipId: Long)
 
+    fun onQuickDelete(clipId: Long) {}
+
 }

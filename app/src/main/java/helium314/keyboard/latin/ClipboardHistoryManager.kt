@@ -46,6 +46,8 @@ class ClipboardHistoryManager(
     private var clipboardSuggestionView: View? = null
     private var clipboardDao: ClipboardDao? = null
     private var tempPrimaryClip = false
+    private val deletionController = ClipboardDeletionController(deletedClipSuppressor)
+    var onBatchDeletedListener: ((deletedCount: Int) -> Unit)? = null
 
     fun onCreate() {
         clipboardManager = latinIME.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -56,6 +58,7 @@ class ClipboardHistoryManager(
     }
 
     fun onDestroy() {
+        discardPendingUndo()
         clipboardManager.removePrimaryClipChangedListener(this)
     }
 
@@ -72,19 +75,59 @@ class ClipboardHistoryManager(
     //  care about other clip items than first?
     private fun fetchPrimaryClip() {
         if (tempPrimaryClip) return // avoid updating history
-        val clipData = clipboardManager.primaryClip ?: return
+        val clipData = try { clipboardManager.primaryClip } catch (e: Exception) { return } ?: return
         if (clipData.itemCount == 0) return
         val clipItem = clipData.getItemAt(0) ?: return
         val description = clipData.description ?: return
-        val timeStamp = ClipboardManagerCompat.getClipTimestamp(clipData)
+        val rawSystemTimestamp = ClipboardManagerCompat.getRawClipTimestamp(clipData)
+        val timeStamp = if (rawSystemTimestamp > 0L) rawSystemTimestamp else System.currentTimeMillis()
 
         if (description.hasMimeType("text/*")) {
             val content = clipItem.coerceToText(latinIME)
             if (TextUtils.isEmpty(content)) return
-            clipboardDao?.addClip(timeStamp, false, content.toString())
+            val text = content.toString()
+            if (deletionController.suppressor.shouldSuppressTextClip(text, rawSystemTimestamp)) {
+                return
+            }
+            clipboardDao?.addClip(timeStamp, false, text)
         } else if (maySaveFromUri(clipItem.uri, latinIME)) {
+            if (deletionController.suppressor.shouldSuppressUriClip(rawSystemTimestamp)) {
+                return
+            }
             clipboardDao?.addClipUri(timeStamp, false, clipItem.uri, description, latinIME)
         }
+    }
+
+    private fun readCurrentPrimaryClipInfo(): Pair<String?, Long> {
+        if (!::clipboardManager.isInitialized) return null to 0L
+        return try {
+            val clipData = clipboardManager.primaryClip ?: return null to 0L
+            if (clipData.itemCount == 0) return null to 0L
+            val rawTimestamp = ClipboardManagerCompat.getRawClipTimestamp(clipData)
+            val clipItem = clipData.getItemAt(0)
+            val primaryText = if (clipItem != null && clipData.description?.hasMimeType("text/*") == true) {
+                clipItem.coerceToText(latinIME)?.toString()?.takeIf { it.isNotEmpty() }
+            } else {
+                null
+            }
+            primaryText to rawTimestamp
+        } catch (e: Exception) {
+            Log.w(TAG, "could not inspect primary clip", e)
+            null to 0L
+        }
+    }
+
+    private fun clearSystemPrimaryClipSafely() {
+        if (!::clipboardManager.isInitialized) return
+        tempPrimaryClip = true
+        try {
+            ClipboardManagerCompat.clearPrimaryClip(clipboardManager)
+        } catch (e: Exception) {
+            Log.w(TAG, "could not clear primary clip", e)
+        } finally {
+            tempPrimaryClip = false
+        }
+        removeClipboardSuggestion()
     }
 
     fun getPrimaryClipIfText(): String? {
@@ -142,18 +185,67 @@ class ClipboardHistoryManager(
         clipboardDao?.togglePinned(id)
     }
 
+    private fun handleDeletedEntries(
+        deleted: List<ClipboardHistoryEntry>,
+        primaryText: String?,
+        rawPrimaryTimestamp: Long,
+        forceClearPrimaryClip: Boolean = false
+    ): Int {
+        if (deleted.isEmpty()) {
+            if (forceClearPrimaryClip) clearSystemPrimaryClipSafely()
+            return 0
+        }
+        val snapshots = deleted.map { ClipSnapshot.fromEntry(it) }
+        val discarded = deletionController.stageDeletedBatch(snapshots)
+        if (discarded.isNotEmpty()) {
+            clipboardDao?.deleteDeferredFiles(discarded)
+        }
+        if (forceClearPrimaryClip || DeletedClipSuppressor.matchesPrimaryClip(snapshots, primaryText, rawPrimaryTimestamp)) {
+            clearSystemPrimaryClipSafely()
+        }
+        onBatchDeletedListener?.invoke(snapshots.size)
+        return snapshots.size
+    }
+
     fun clearHistory() {
-        clipboardDao?.clearNonPinned()
-        ClipboardManagerCompat.clearPrimaryClip(clipboardManager)
-        removeClipboardSuggestion()
+        val (primaryText, rawPrimaryTimestamp) = readCurrentPrimaryClipInfo()
+        val deleted = clipboardDao?.clearNonPinned(deleteFiles = false).orEmpty()
+        handleDeletedEntries(deleted, primaryText, rawPrimaryTimestamp, forceClearPrimaryClip = true)
     }
 
     fun canRemove(index: Int) = clipboardDao?.isPinned(index) == false
 
-    fun removeEntry(index: Int) {
-        if (canRemove(index))
-            clipboardDao?.deleteClipAt(index)
+    fun removeEntry(index: Int): Int {
+        if (!canRemove(index)) return 0
+        val (primaryText, rawPrimaryTimestamp) = readCurrentPrimaryClipInfo()
+        val deleted = clipboardDao?.deleteClipAtReturning(index, deleteFiles = false) ?: return 0
+        return handleDeletedEntries(listOf(deleted), primaryText, rawPrimaryTimestamp)
     }
+
+    fun removeEntryById(id: Long): Int = removeEntriesByIds(listOf(id))
+
+    fun removeEntriesByIds(ids: Collection<Long>): Int {
+        if (ids.isEmpty()) return 0
+        val (primaryText, rawPrimaryTimestamp) = readCurrentPrimaryClipInfo()
+        val deleted = clipboardDao?.deleteEntriesByIds(ids, deleteFiles = false, notifyListener = true).orEmpty()
+        return handleDeletedEntries(deleted, primaryText, rawPrimaryTimestamp)
+    }
+
+    fun undoLastDelete(): Int {
+        val toRestore = deletionController.consumeUndoBatch()
+        if (toRestore.isEmpty()) return 0
+        return clipboardDao?.restoreEntries(toRestore)?.size ?: 0
+    }
+
+    fun discardPendingUndo() {
+        val discarded = deletionController.discardPendingUndo()
+        if (discarded.isNotEmpty()) {
+            clipboardDao?.deleteDeferredFiles(discarded)
+        }
+    }
+
+    fun getAllHistorySnapshots(): List<ClipSnapshot> =
+        clipboardDao?.getAll()?.map { ClipSnapshot.fromEntry(it) } ?: emptyList()
 
     fun sortHistoryEntries() {
         clipboardDao?.sort()
@@ -187,15 +279,23 @@ class ClipboardHistoryManager(
         if (!latinIME.mSettings.current.mSuggestClipboardContent) return null
         if (dontShowCurrentSuggestion) return null
         if (parent == null) return null
-        val clipData = clipboardManager.primaryClip ?: return null
+        val clipData = try { clipboardManager.primaryClip } catch (e: Exception) { return null } ?: return null
         if (clipData.itemCount == 0) return null
         val clipItem = clipData.getItemAt(0) ?: return null
         val hasText = clipData.description?.hasMimeType("text/*") == true
         val hasImage = clipData.description?.hasMimeType("image/*") == true && clipItem.uri != null
         if (!hasText && !hasImage) return null
-        val timeStamp = ClipboardManagerCompat.getClipTimestamp(clipData)
+        val rawSystemTimestamp = ClipboardManagerCompat.getRawClipTimestamp(clipData)
+        val timeStamp = if (rawSystemTimestamp > 0L) rawSystemTimestamp else System.currentTimeMillis()
         if (System.currentTimeMillis() - timeStamp > RECENT_TIME_MILLIS) return null
         val content = clipItem.coerceToText(latinIME)
+        if (hasText && !TextUtils.isEmpty(content) &&
+            deletionController.suppressor.shouldSuppressTextClip(content.toString(), rawSystemTimestamp)) {
+            return null
+        }
+        if (hasImage && !hasText && deletionController.suppressor.shouldSuppressUriClip(rawSystemTimestamp)) {
+            return null
+        }
 
         // create the view
         val binding = ClipboardSuggestionBinding.inflate(LayoutInflater.from(latinIME), parent, false)
@@ -267,6 +367,9 @@ class ClipboardHistoryManager(
 
     companion object {
         private val TAG = "ClipboardHistoryManager"
+
+        // Process-wide suppressor so deleted system clips cannot resurrect across IME restarts
+        private val deletedClipSuppressor = DeletedClipSuppressor()
 
         // avoid showing the current suggestion because it has been dismissed or pasted
         private var dontShowCurrentSuggestion: Boolean = false

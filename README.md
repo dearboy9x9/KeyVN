@@ -36,7 +36,7 @@ https://github.com/user-attachments/assets/9f483e15-dd75-41f2-b7e9-be38c3e8c1d3
 
 ---
 
-## ✨ Bảng tính năng nổi bật (v1.4.0)
+## ✨ Bảng tính năng nổi bật (v1.5.0)
 
 | Nhóm tính năng | Mô tả chi tiết |
 |---|---|
@@ -46,7 +46,8 @@ https://github.com/user-attachments/assets/9f483e15-dd75-41f2-b7e9-be38c3e8c1d3
 | **🧮 Tính nhẩm nhanh trực tiếp sau dấu `=`** | Gõ biểu thức toán học ngay trong ô chat rồi bấm `=` để tính tức thì (VD: `150k*4=600.000`, `2tr-350k=1.650.000`, `1.200.000*10%=120.000`), hỗ trợ `k`, `tr`, `%`, dấu chấm hàng nghìn, phẩy thập phân và tính nối tiếp. |
 | **🌐 Thanh dịch trực tiếp tích hợp 6 chiều** | Tích hợp trực tiếp ngay trên bàn phím, hỗ trợ dịch qua lại **Việt ⇄ Anh ⇄ Trung** và nút **Dịch Clipboard** 1 chạm để chèn hoặc thay thế nhanh đoạn văn đang soạn. |
 | **🔊 Âm thanh phím cơ thật `Leobog HI8SE`** | 2 chế độ âm thanh tinh gọn: **Leobog HI8SE** (cắt từ bản thu phím cơ thật với 4 biến thể phím chữ xoay vòng ngẫu nhiên + âm riêng cho Space, Backspace, Enter) và **Êm đồng bộ theo phím chữ** (loại bỏ tiếng tạch tạch chói tai). |
-| **🎨 Giao diện tối giản & Tiện ích đầy đủ** | Giao diện **Sáng / Tối tối giản hiện đại**, nhập liệu bằng giọng nói, lịch sử Clipboard (có ghim), từ điển cá nhân gõ tắt, vuốt phím Space di chuyển con trỏ mượt mà, và **Sao lưu / Khôi phục** toàn bộ cài đặt chỉ với 1 chạm. |
+| **📋 Quản lý Clipboard thông minh (Chọn nhiều & Hoàn tác)** | Chọn nhiều & xóa tùy chọn nội dung trong lịch sử Clipboard (nút **Chọn chưa ghim** 1 chạm bảo vệ mục đã ghim, **Hoàn tác 1 chạm** phòng xóa nhầm và chặn triệt để lỗi nội dung vừa xóa tự xuất hiện lại từ bộ nhớ tạm hệ thống). |
+| **🎨 Giao diện tối giản & Tiện ích đầy đủ** | Giao diện **Sáng / Tối tối giản hiện đại**, nhập liệu bằng giọng nói, từ điển cá nhân gõ tắt, vuốt phím Space di chuyển con trỏ mượt mà, và **Sao lưu / Khôi phục** toàn bộ cài đặt chỉ với 1 chạm. |
 | **🔄 Kiểm tra cập nhật 1 chạm ngay trong Cài đặt** | Kiểm tra bản phát hành mới nhất từ GitHub Releases ngay trong ứng dụng, tự động chọn đúng tệp APK theo chip máy và mở trình duyệt tải cài đè an toàn không cần cấp quyền cài đặt nhạy cảm. |
 
 ---

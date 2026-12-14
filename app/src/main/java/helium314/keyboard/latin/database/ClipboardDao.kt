@@ -10,6 +10,7 @@ import android.os.SystemClock
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import androidx.core.database.getStringOrNull
+import helium314.keyboard.latin.ClipSnapshot
 import helium314.keyboard.latin.ClipboardHistoryEntry
 import helium314.keyboard.latin.common.FileUtils
 import helium314.keyboard.latin.settings.Defaults
@@ -27,6 +28,7 @@ class ClipboardDao private constructor(private val db: Database) {
         fun onClipInserted(position: Int)
         fun onClipsRemoved(position: Int, count: Int)
         fun onClipMoved(oldPosition: Int, newPosition: Int)
+        fun onClipsChanged() {}
     }
 
     var listener: Listener? = null
@@ -145,11 +147,11 @@ class ClipboardDao private constructor(private val db: Database) {
         db.writableDatabase.update(TABLE, cv, "$COLUMN_ID = ${entry.id}", null)
     }
 
-    fun isPinned(index: Int) = cache[index].isPinned
+    fun isPinned(index: Int) = cache.getOrNull(index)?.isPinned ?: true
 
-    fun getAt(index: Int) = cache[index]
+    fun getAt(index: Int) = cache.getOrNull(index)
 
-    fun get(id: Long) = cache.first { it.id == id }
+    fun get(id: Long) = cache.firstOrNull { it.id == id }
 
     fun getAll(): List<ClipboardHistoryEntry> = cache
 
@@ -158,7 +160,7 @@ class ClipboardDao private constructor(private val db: Database) {
     fun sort() = cache.sort()
 
     fun togglePinned(id: Long) = synchronized(this) {
-        val entry = cache.first { it.id == id }
+        val entry = cache.firstOrNull { it.id == id } ?: return@synchronized
         entry.isPinned = !entry.isPinned
         entry.timeStamp = System.currentTimeMillis()
         if (listener != null) {
@@ -177,14 +179,88 @@ class ClipboardDao private constructor(private val db: Database) {
 
     // RecyclerView initiates this, so we don't call listener (or we'll get an IndexOutOfRangeException from RecyclerView)
     fun deleteClipAt(index: Int) {
-        delete(listOf(cache[index]))
+        deleteClipAtReturning(index, deleteFiles = true)
     }
 
-    private fun delete(entries: List<ClipboardHistoryEntry>) = synchronized(this) {
+    fun deleteClipAtReturning(index: Int, deleteFiles: Boolean = true): ClipboardHistoryEntry? = synchronized(this) {
+        val entry = cache.getOrNull(index) ?: return@synchronized null
+        delete(listOf(entry), deleteFiles)
+        return@synchronized entry
+    }
+
+    fun deleteEntriesByIds(
+        ids: Collection<Long>,
+        deleteFiles: Boolean = true,
+        notifyListener: Boolean = true
+    ): List<ClipboardHistoryEntry> = synchronized(this) {
+        if (ids.isEmpty()) return@synchronized emptyList()
+        val idSet = if (ids is Set<Long>) ids else ids.toHashSet()
+        val toRemove = cache.filter { it.id in idSet }
+        if (toRemove.isEmpty()) return@synchronized emptyList()
+        delete(toRemove, deleteFiles)
+        if (notifyListener) {
+            listener?.onClipsChanged()
+        }
+        return@synchronized toRemove
+    }
+
+    fun restoreEntries(snapshots: List<ClipSnapshot>): List<ClipboardHistoryEntry> = synchronized(this) {
+        if (snapshots.isEmpty()) return@synchronized emptyList()
+        val restored = ArrayList<ClipboardHistoryEntry>(snapshots.size)
+        val writableDb = db.writableDatabase
+        writableDb.beginTransaction()
+        try {
+            for (snap in snapshots) {
+                val cv = ContentValues(5)
+                cv.put(COLUMN_TIMESTAMP, snap.timeStamp)
+                cv.put(COLUMN_PINNED, snap.isPinned)
+                cv.put(COLUMN_TEXT, snap.text)
+                cv.put(COLUMN_FILE, snap.filename)
+                cv.put(COLUMN_MIME_TYPE, snap.mimeTypes?.joinToString("§"))
+                val rowId = writableDb.insert(TABLE, null, cv)
+                if (rowId >= 0) {
+                    val entry = ClipboardHistoryEntry(
+                        rowId, snap.timeStamp, snap.isPinned, snap.text, snap.filename, snap.mimeTypes
+                    )
+                    cache.add(entry)
+                    restored.add(entry)
+                }
+            }
+            writableDb.setTransactionSuccessful()
+        } finally {
+            writableDb.endTransaction()
+        }
+        if (restored.isNotEmpty()) {
+            cache.sort()
+            listener?.onClipsChanged()
+        }
+        return@synchronized restored
+    }
+
+    fun deleteDeferredFiles(snapshots: Collection<ClipSnapshot>) = synchronized(this) {
+        val filenames = snapshots.mapNotNull { it.filename }
+        if (filenames.isEmpty()) return@synchronized
+        deleteFilesIfUnreferencedInternal(filenames)
+    }
+
+    private fun delete(entries: List<ClipboardHistoryEntry>, deleteFiles: Boolean = true) = synchronized(this) {
         if (entries.isEmpty()) return@synchronized
-        cache.removeAll(entries)
+        val idSet = entries.mapTo(HashSet(entries.size)) { it.id }
+        cache.removeAll { it.id in idSet }
         db.writableDatabase.delete(TABLE, "$COLUMN_ID IN (${entries.joinToString(",") { it.id.toString() }})", null)
-        entries.forEach { if (it.filename != null) File(clipFilesDir, it.filename).delete() }
+        if (deleteFiles) {
+            deleteFilesIfUnreferencedInternal(entries.mapNotNull { it.filename })
+        }
+    }
+
+    private fun deleteFilesIfUnreferencedInternal(filenames: List<String>) {
+        if (filenames.isEmpty() || !::clipFilesDir.isInitialized) return
+        val activeFilenames = cache.mapNotNullTo(HashSet()) { it.filename }
+        filenames.forEach { name ->
+            if (name !in activeFilenames) {
+                runCatching { File(clipFilesDir, name).delete() }
+            }
+        }
     }
 
     fun clearOldClips(now: Boolean = false) {
@@ -201,16 +277,20 @@ class ClipboardDao private constructor(private val db: Database) {
         delete(toRemove)
     }
 
-    fun clearNonPinned() {
+    fun clearNonPinned(deleteFiles: Boolean = true): List<ClipboardHistoryEntry> = synchronized(this) {
         val indicesToRemove = mutableListOf<Int>()
+        val toRemove = mutableListOf<ClipboardHistoryEntry>()
         cache.forEachIndexed { idx, clip ->
-            if (!clip.isPinned)
+            if (!clip.isPinned) {
                 indicesToRemove.add(idx)
+                toRemove.add(clip)
+            }
         }
-        if (indicesToRemove.isEmpty())
-            return // nothing to remove
-        delete(cache.filter { !it.isPinned })
+        if (toRemove.isEmpty())
+            return@synchronized emptyList() // nothing to remove
+        delete(toRemove, deleteFiles)
         listener?.onClipsRemoved(indicesToRemove[0], indicesToRemove.size)
+        return@synchronized toRemove
     }
 
     fun clear() {
