@@ -42,6 +42,7 @@ import helium314.keyboard.latin.InputStyle;
 import helium314.keyboard.latin.R;
 import helium314.keyboard.latin.common.ColorType;
 import helium314.keyboard.latin.common.Colors;
+import helium314.keyboard.latin.dictionary.Dictionary;
 import helium314.keyboard.latin.settings.Settings;
 import helium314.keyboard.latin.settings.SettingsValues;
 import helium314.keyboard.latin.utils.ResourceUtils;
@@ -200,6 +201,17 @@ final class SuggestionStripLayoutHelper {
         return bitmapDrawable;
     }
 
+    private static boolean isSoftVietCenterSuggestion(SuggestedWords suggestedWords, int indexInSuggestedWords) {
+        if (indexInSuggestedWords != SuggestedWords.INDEX_OF_AUTO_CORRECTION
+                || suggestedWords.getWillAutoCorrect()
+                || indexInSuggestedWords >= suggestedWords.size()) {
+            return false;
+        }
+        final SuggestedWordInfo info = suggestedWords.getInfo(indexInSuggestedWords);
+        return info.isKindOf(SuggestedWordInfo.KIND_CORRECTION)
+                && info.getSourceDict() == Dictionary.DICTIONARY_USER_TYPED;
+    }
+
     private CharSequence getStyledSuggestedWord(SuggestedWords suggestedWords, int indexInSuggestedWords) {
         if (indexInSuggestedWords >= suggestedWords.size()) {
             return null;
@@ -211,13 +223,15 @@ final class SuggestionStripLayoutHelper {
                 && indexInSuggestedWords == SuggestedWords.INDEX_OF_AUTO_CORRECTION;
         boolean isTypedWordValid = suggestedWords.getTypedWordValid()
                 && indexInSuggestedWords == SuggestedWords.INDEX_OF_TYPED_WORD;
-        if (!isAutoCorrection && !isTypedWordValid) {
+        boolean isSoftVietCenter = isSoftVietCenterSuggestion(suggestedWords, indexInSuggestedWords);
+        if (!isAutoCorrection && !isTypedWordValid && !isSoftVietCenter) {
             return word;
         }
 
         Spannable spannedWord = new SpannableString(word);
         int options = mSuggestionStripOptions;
-        if ((isAutoCorrection && (options & AUTO_CORRECT_BOLD) != 0)
+        if (isSoftVietCenter
+                || (isAutoCorrection && (options & AUTO_CORRECT_BOLD) != 0)
                 || (isTypedWordValid && (options & VALID_TYPED_WORD_BOLD) != 0)) {
             addStyleSpan(spannedWord, BOLD_SPAN);
         }
@@ -297,7 +311,8 @@ final class SuggestionStripLayoutHelper {
         boolean isTypedWord = suggestedWords.getInfo(indexInSuggestedWords).isKindOf(SuggestedWordInfo.KIND_TYPED);
 
         int color;
-        if (indexInSuggestedWords == SuggestedWords.INDEX_OF_AUTO_CORRECTION && suggestedWords.getWillAutoCorrect()) {
+        if ((indexInSuggestedWords == SuggestedWords.INDEX_OF_AUTO_CORRECTION && suggestedWords.getWillAutoCorrect())
+                || isSoftVietCenterSuggestion(suggestedWords, indexInSuggestedWords)) {
             color = mColorAutoCorrect;
         } else if (isTypedWord && suggestedWords.getTypedWordValid()) {
             color = mColorValidTypedWord;

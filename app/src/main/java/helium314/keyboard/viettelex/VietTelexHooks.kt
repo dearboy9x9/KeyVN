@@ -7,6 +7,7 @@ import com.viettelex.keyboard.KeyboardData
 import com.viettelex.keyboard.ReEdit
 import com.viettelex.keyboard.VNSuggest
 import helium314.keyboard.event.Event
+import helium314.keyboard.latin.NgramContext
 import helium314.keyboard.latin.RichInputConnection
 import helium314.keyboard.latin.WordComposer
 import helium314.keyboard.latin.dictionary.Dictionary
@@ -25,12 +26,13 @@ object VietTelexHooks {
 
     // ---- LatinIME ----
 
-    /** Called from LatinIME.onCreate: lexicon asset access and preference snapshot. */
+    /** Called from LatinIME.onCreate: lexicon asset access, preference snapshot, and async Bigram preload. */
     @JvmStatic
     fun onCreate(context: Context) {
         val assets = context.applicationContext.assets
         KeyboardData.install { name -> runCatching { assets.open(name) }.getOrNull() }
         VietTelexSettings.install(context)
+        VietBigramDictionary.preloadAsync(context)
     }
 
     // ---- InputLogic ----
@@ -65,8 +67,12 @@ object VietTelexHooks {
         settingsValues: SettingsValues, event: Event
     ): Int {
         if (!wordComposer.hasVietTelexCombiner()) return ACTION_NONE
-        if (event.keyCode != helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode.DELETE) {
+        val isDeleteKey = event.keyCode == helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode.DELETE
+            || event.keyCode == helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode.DELETE_WORD
+        if (!isDeleteKey) {
             wordComposer.vietTelexCombiner?.pendingSlipUndo = null
+        } else {
+            captureComposingWordBeforeDelete(wordComposer, connection)
         }
         if (SpaceState.PHANTOM == spaceState && wordComposer.isComposingWord
             && !event.isFunctionalKeyEvent && event.codePoint >= 0
@@ -128,7 +134,7 @@ object VietTelexHooks {
         return reopened
     }
 
-    /** Applies auto-restore and optional offline Telex slip recovery right before commit at a boundary. */
+    /** Applies auto-restore, optional offline Telex slip recovery, and Lane-1 Bigram fix right before commit. */
     @JvmStatic
     @JvmOverloads
     fun finishBoundary(
@@ -136,24 +142,34 @@ object VietTelexHooks {
         connection: RichInputConnection? = null,
         settingsValues: SettingsValues? = null,
         allowSlipFix: Boolean = false,
+        allowBigramAutoFix: Boolean = false,
     ) {
         val vt = wordComposer.vietTelexCombiner ?: return
         if (!wordComposer.isComposingWord || wordComposer.isBatchMode) return
         val canSlipFix = allowSlipFix && isEligibleForSlipFix(settingsValues)
-        val isSentenceStart = if (canSlipFix) detectSentenceStart(wordComposer, connection) else true
-        vt.commitBoundary(applySlipFix = canSlipFix, isSentenceStart = isSentenceStart)
+        val prevCtx = if (canSlipFix) extractPrevWordContext(wordComposer, connection) else PrevWordContext(null, true, true)
+        vt.commitBoundary(
+            applySlipFix = canSlipFix,
+            isSentenceStart = prevCtx.currIsSentenceStart,
+            prevWord = prevCtx.prevWord,
+            prevIsSentenceStart = prevCtx.prevIsSentenceStart,
+            allowBigramAutoFix = canSlipFix && allowBigramAutoFix,
+        )
         wordComposer.syncVietTelexState(true, false)
         wordComposer.setAutoCorrection(null)
     }
 
-    /** Returns true if [finishBoundary] just applied a slip fix or personal typo-pair fix. */
+    /** Returns true if [finishBoundary] just applied a slip fix, personal typo-pair fix, or Bigram fix. */
     @JvmStatic
-    fun hasPendingSlipFix(wordComposer: WordComposer): Boolean =
-        wordComposer.vietTelexCombiner?.lastSlipFix != null
+    fun hasPendingSlipFix(wordComposer: WordComposer): Boolean {
+        val vt = wordComposer.vietTelexCombiner ?: return false
+        return vt.lastSlipFix != null || vt.lastRetroBigramFix != null
+    }
 
     /**
-     * Promotes the just-applied slip fix into a one-shot pending undo state when committed by Space,
-     * and drives natural delete-and-retype Personal Typo-Pair Learning on Space boundaries.
+     * Promotes the just-applied slip fix (including Forward/Retro Bigram fixes) into a one-shot
+     * pending undo state when committed by Space, and drives natural delete-and-retype
+     * Personal Typo-Pair Learning on Space boundaries.
      * Any other separator clears both pending undo and personal-learning tracker state.
      */
     @JvmStatic
@@ -166,15 +182,33 @@ object VietTelexHooks {
     ) {
         val vt = wordComposer.vietTelexCombiner ?: return
         val record = vt.lastSlipFix
+        val retroRecord = vt.lastRetroBigramFix
         val committedWord = vt.lastCommittedWord
         val committedRaw = vt.lastCommittedRaw
         vt.lastSlipFix = null
+        vt.lastRetroBigramFix = null
         vt.lastCommittedWord = null
         vt.lastCommittedRaw = null
 
-        if (codePoint != helium314.keyboard.latin.common.Constants.CODE_SPACE) {
+        val isSpace = codePoint == helium314.keyboard.latin.common.Constants.CODE_SPACE
+        if (!isSpace) {
             vt.pendingSlipUndo = null
+            val prevState = vt.personalLearnState
             vt.personalLearnState = null
+            // Still record delete-and-retype Personal Typo-Pair Learning when finished with Enter or punctuation.
+            if (prevState != null
+                && prevState.stage == VietTelexCombiner.PersonalLearnStage.DELETED_AWAITING_REPLACEMENT
+                && committedWord != null
+                && context != null
+                && (connection == null || matchesAnchorAfterCommit(connection, prevState, committedWord, codePoint))
+                && VietTelexSlipFixer.isValidPersonalTypoPair(prevState.rawWrong, committedWord)
+            ) {
+                VietTelexSettings.recordPersonalTypoObservation(
+                    context.prefs(),
+                    prevState.rawWrong,
+                    committedWord,
+                )
+            }
             return
         }
 
@@ -188,6 +222,23 @@ object VietTelexHooks {
             return
         }
 
+        if (retroRecord != null && connection != null && !connection.hasSelection()) {
+            val expectedSpan = "${retroRecord.originalPrev} ${retroRecord.currWord} "
+            val before = connection.getTextBeforeCursor(expectedSpan.length, 0)?.toString()
+            if (before == expectedSpan) {
+                val fixedPair = "${retroRecord.fixedPrev} ${retroRecord.currWord}"
+                connection.deleteTextBeforeCursor(expectedSpan.length)
+                connection.commitText("$fixedPair ", 1)
+                vt.pendingSlipUndo = VietTelexCombiner.PendingSlipUndo(
+                    originalWord = "${retroRecord.originalPrev} ${retroRecord.currWord}",
+                    fixedWord = fixedPair,
+                    separator = " ",
+                )
+                vt.personalLearnState = null
+                return
+            }
+        }
+
         vt.pendingSlipUndo = null
         val prevState = vt.personalLearnState
         vt.personalLearnState = null
@@ -197,7 +248,7 @@ object VietTelexHooks {
             && prevState.stage == VietTelexCombiner.PersonalLearnStage.DELETED_AWAITING_REPLACEMENT
             && committedWord != null
             && context != null
-            && (connection == null || matchesAnchorAfterCommit(connection, prevState, committedWord))
+            && (connection == null || matchesAnchorAfterCommit(connection, prevState, committedWord, codePoint))
             && VietTelexSlipFixer.isValidPersonalTypoPair(prevState.rawWrong, committedWord)
         ) {
             VietTelexSettings.recordPersonalTypoObservation(
@@ -220,8 +271,148 @@ object VietTelexHooks {
                 rawWrong = committedWord,
                 wordStartPos = wordStartPos,
                 anchorBeforeWord = anchor,
+                deletedIntoWrongWord = false,
+                wrongSurfaceLen = committedWord.length,
             )
         }
+    }
+
+    /**
+     * Finalizes delete-and-retype Personal Typo-Pair Learning when the replacement word was committed
+     * without a trailing separator (e.g. keyboard Send / Done / Go / Search editor action).
+     */
+    @JvmStatic
+    fun recordPersonalLearnOnCommitWithoutSeparator(
+        wordComposer: WordComposer,
+        connection: RichInputConnection?,
+        context: Context?,
+    ) {
+        val vt = wordComposer.vietTelexCombiner ?: return
+        val committedWord = vt.lastCommittedWord
+        vt.lastSlipFix = null
+        vt.lastRetroBigramFix = null
+        vt.lastCommittedWord = null
+        vt.lastCommittedRaw = null
+        vt.pendingSlipUndo = null
+
+        val prevState = vt.personalLearnState
+        vt.personalLearnState = null
+        if (prevState != null
+            && prevState.stage == VietTelexCombiner.PersonalLearnStage.DELETED_AWAITING_REPLACEMENT
+            && committedWord != null
+            && context != null
+            && (connection == null || matchesAnchorAfterCommit(connection, prevState, committedWord, trailingCodePoint = null))
+            && VietTelexSlipFixer.isValidPersonalTypoPair(prevState.rawWrong, committedWord)
+        ) {
+            VietTelexSettings.recordPersonalTypoObservation(
+                context.prefs(),
+                prevState.rawWrong,
+                committedWord,
+            )
+        }
+    }
+
+    /**
+     * Records a pending delete-and-retype observation right before input finishes or an app's own
+     * on-screen Send button clears the field while the replacement word is still composing.
+     */
+    @JvmStatic
+    fun recordPendingPersonalLearnFromComposing(
+        wordComposer: WordComposer,
+        context: Context?,
+    ) {
+        val vt = wordComposer.vietTelexCombiner ?: return
+        val prevState = vt.personalLearnState ?: return
+        if (prevState.stage != VietTelexCombiner.PersonalLearnStage.DELETED_AWAITING_REPLACEMENT) return
+        if (!wordComposer.isComposingWord || wordComposer.isBatchMode || context == null) return
+        val typedWord = wordComposer.typedWord
+        if (typedWord.isNullOrEmpty()) return
+        val candidate = if (!vt.engine.isEmpty) {
+            vt.engine.peekCommitText(VietTelexSettings.current?.autoRestore ?: true)
+        } else {
+            typedWord
+        }
+        vt.personalLearnState = null
+        if (VietTelexSlipFixer.isValidPersonalTypoPair(prevState.rawWrong, candidate)) {
+            VietTelexSettings.recordPersonalTypoObservation(
+                context.prefs(),
+                prevState.rawWrong,
+                candidate,
+            )
+        }
+    }
+
+    /**
+     * Records a Personal Typo-Pair observation when the user taps a suggestion strip word either
+     * directly over a broken composing word or after deleting a broken word and typing a prefix.
+     */
+    @JvmStatic
+    fun recordPersonalLearnOnSuggestionPick(
+        wordComposer: WordComposer,
+        pickedWord: String?,
+        context: Context?,
+    ) {
+        if (pickedWord.isNullOrEmpty() || context == null) return
+        val vt = wordComposer.vietTelexCombiner ?: return
+        if (!(VietTelexSettings.current?.telexSlipFix ?: VietTelexSettings.DEFAULT)) return
+
+        val prevState = vt.personalLearnState
+        if (prevState != null
+            && prevState.stage == VietTelexCombiner.PersonalLearnStage.DELETED_AWAITING_REPLACEMENT
+            && VietTelexSlipFixer.isValidPersonalTypoPair(prevState.rawWrong, pickedWord)
+        ) {
+            vt.personalLearnState = null
+            VietTelexSettings.recordPersonalTypoObservation(context.prefs(), prevState.rawWrong, pickedWord)
+            return
+        }
+
+        if (wordComposer.isComposingWord && !wordComposer.isBatchMode) {
+            val typedWord = wordComposer.typedWord ?: return
+            val rawWrong = if (!vt.engine.isEmpty) {
+                vt.engine.peekCommitText(VietTelexSettings.current?.autoRestore ?: true)
+            } else {
+                typedWord
+            }
+            if (VietTelexSlipFixer.isValidPersonalTypoPair(rawWrong, pickedWord)) {
+                VietTelexSettings.recordPersonalTypoObservation(context.prefs(), rawWrong, pickedWord)
+            }
+        }
+    }
+
+    /**
+     * Captures a broken composing word as a Personal Typo-Pair `rawWrong` candidate right before
+     * the user backspaces into it directly (without having pressed Space first).
+     */
+    private fun captureComposingWordBeforeDelete(
+        wordComposer: WordComposer,
+        connection: RichInputConnection,
+    ) {
+        val vt = wordComposer.vietTelexCombiner ?: return
+        if (vt.personalLearnState != null || vt.pendingSlipUndo != null) return
+        if (!wordComposer.isComposingWord || wordComposer.isBatchMode || connection.hasSelection()) return
+        if (!vt.cursorAtWordEnd) return
+        if (!(VietTelexSettings.current?.telexSlipFix ?: VietTelexSettings.DEFAULT)) return
+
+        val typedWord = wordComposer.typedWord ?: return
+        if (typedWord.length < 3) return
+        val raw = vt.rawKeystrokes ?: typedWord
+        val candidateWrong = if (!vt.engine.isEmpty) {
+            vt.engine.peekCommitText(VietTelexSettings.current?.autoRestore ?: true)
+        } else {
+            typedWord
+        }
+        if (candidateWrong.length < 3) return
+        if (!VietTelexSlipFixer.isCandidateRawWrongForLearning(candidateWrong, raw)) return
+
+        val (wordStartPos, anchor) = captureWordStartAnchor(connection, typedWord, trailingSeparatorLen = 0)
+        vt.personalLearnState = VietTelexCombiner.PersonalLearnState(
+            stage = VietTelexCombiner.PersonalLearnStage.DELETING_RAW_WRONG,
+            rawWrong = candidateWrong,
+            wordStartPos = wordStartPos,
+            anchorBeforeWord = anchor,
+            deletedIntoWrongWord = true,
+            wrongSurfaceLen = typedWord.length,
+        )
     }
 
     /**
@@ -257,25 +448,42 @@ object VietTelexHooks {
                         when {
                             cursorEnd == state.wordStartPos && !wordComposer.isComposingWord -> {
                                 vt.personalLearnState = if (matchesAnchorAtCursor(connection, state.anchorBeforeWord)) {
-                                    state.copy(stage = VietTelexCombiner.PersonalLearnStage.DELETED_AWAITING_REPLACEMENT)
+                                    state.copy(
+                                        stage = VietTelexCombiner.PersonalLearnStage.DELETED_AWAITING_REPLACEMENT,
+                                        deletedIntoWrongWord = true,
+                                    )
                                 } else {
                                     null
                                 }
                             }
                             cursorEnd > state.wordStartPos -> {
-                                vt.personalLearnState = state.copy(stage = VietTelexCombiner.PersonalLearnStage.DELETING_RAW_WRONG)
+                                val deletedInto = state.deletedIntoWrongWord
+                                    || cursorEnd < state.wordStartPos + state.wrongSurfaceLen
+                                vt.personalLearnState = state.copy(
+                                    stage = VietTelexCombiner.PersonalLearnStage.DELETING_RAW_WRONG,
+                                    deletedIntoWrongWord = deletedInto,
+                                )
                             }
                             else -> vt.personalLearnState = null
                         }
                     } else {
                         val before = connection.getTextBeforeCursor(
-                            state.anchorBeforeWord.length + state.rawWrong.length + 2, 0
+                            state.anchorBeforeWord.length + state.wrongSurfaceLen + 2, 0
                         )?.toString()
                         vt.personalLearnState = when {
                             !wordComposer.isComposingWord && before != null && before.endsWith(state.anchorBeforeWord) ->
-                                state.copy(stage = VietTelexCombiner.PersonalLearnStage.DELETED_AWAITING_REPLACEMENT)
-                            before != null && before.contains(state.anchorBeforeWord) ->
-                                state.copy(stage = VietTelexCombiner.PersonalLearnStage.DELETING_RAW_WRONG)
+                                state.copy(
+                                    stage = VietTelexCombiner.PersonalLearnStage.DELETED_AWAITING_REPLACEMENT,
+                                    deletedIntoWrongWord = true,
+                                )
+                            before != null && before.contains(state.anchorBeforeWord) -> {
+                                val tailLen = before.length - (before.lastIndexOf(state.anchorBeforeWord) + state.anchorBeforeWord.length)
+                                val deletedInto = state.deletedIntoWrongWord || tailLen < state.wrongSurfaceLen
+                                state.copy(
+                                    stage = VietTelexCombiner.PersonalLearnStage.DELETING_RAW_WRONG,
+                                    deletedIntoWrongWord = deletedInto,
+                                )
+                            }
                             else -> null
                         }
                     }
@@ -295,10 +503,21 @@ object VietTelexHooks {
         }
 
         when (state.stage) {
-            VietTelexCombiner.PersonalLearnStage.JUST_COMMITTED_SPACE,
-            VietTelexCombiner.PersonalLearnStage.DELETING_RAW_WRONG -> {
-                // User typed another key without deleting the entire broken word -> abort tracking.
+            VietTelexCombiner.PersonalLearnStage.JUST_COMMITTED_SPACE -> {
+                // User typed another key without deleting the broken word -> abort tracking.
                 vt.personalLearnState = null
+            }
+            VietTelexCombiner.PersonalLearnStage.DELETING_RAW_WRONG -> {
+                // Allow partial-backspace retyping (e.g. deleted "oong " keeping "K", then typed "hông")
+                // once at least 1 character of the wrong word itself was deleted.
+                val isLetterInput = !event.isFunctionalKeyEvent && event.codePoint > 0 && Character.isLetter(event.codePoint)
+                if (isLetterInput && state.deletedIntoWrongWord && wordComposer.isComposingWord) {
+                    vt.personalLearnState = state.copy(
+                        stage = VietTelexCombiner.PersonalLearnStage.DELETED_AWAITING_REPLACEMENT,
+                    )
+                } else {
+                    vt.personalLearnState = null
+                }
             }
             VietTelexCombiner.PersonalLearnStage.DELETED_AWAITING_REPLACEMENT -> {
                 if (event.isFunctionalKeyEvent || event.codePoint <= 0 || !Character.isLetter(event.codePoint)) {
@@ -314,6 +533,7 @@ object VietTelexHooks {
         val vt = wordComposer.vietTelexCombiner ?: return
         vt.pendingSlipUndo = null
         vt.lastSlipFix = null
+        vt.lastRetroBigramFix = null
         vt.lastCommittedWord = null
         vt.lastCommittedRaw = null
         vt.personalLearnState = null
@@ -358,6 +578,8 @@ object VietTelexHooks {
                 rawWrong = pending.originalWord,
                 wordStartPos = wordStartPos,
                 anchorBeforeWord = anchor,
+                deletedIntoWrongWord = false,
+                wrongSurfaceLen = pending.originalWord.length,
             )
         } else {
             vt.personalLearnState = null
@@ -397,8 +619,14 @@ object VietTelexHooks {
         connection: RichInputConnection,
         state: VietTelexCombiner.PersonalLearnState,
         committedWord: String,
+        trailingCodePoint: Int?,
     ): Boolean {
-        val committedSpan = "$committedWord "
+        val trailing = if (trailingCodePoint != null && trailingCodePoint >= 0) {
+            helium314.keyboard.latin.common.StringUtils.newSingleCodePointString(trailingCodePoint)
+        } else {
+            ""
+        }
+        val committedSpan = committedWord + trailing
         if (state.wordStartPos >= 0) {
             val cursorEnd = connection.expectedSelectionEnd
             if (cursorEnd >= 0 && cursorEnd != state.wordStartPos + committedSpan.length) {
@@ -419,19 +647,53 @@ object VietTelexHooks {
         return true
     }
 
-    private fun detectSentenceStart(wordComposer: WordComposer, connection: RichInputConnection?): Boolean {
-        if (connection == null) return true
+    private data class PrevWordContext(
+        val prevWord: String?,
+        val currIsSentenceStart: Boolean,
+        val prevIsSentenceStart: Boolean,
+    )
+
+    private fun isSentenceBoundaryChar(ch: Char): Boolean =
+        ch == '\n' || ch == '\r' || ch == '.' || ch == '!' || ch == '?' || ch == ':' || ch == '…'
+
+    private fun extractPrevWordContext(
+        wordComposer: WordComposer,
+        connection: RichInputConnection?,
+    ): PrevWordContext {
+        if (connection == null) return PrevWordContext(null, true, true)
         val typedLen = wordComposer.typedWord?.length ?: 0
-        val before = connection.getTextBeforeCursor(typedLen + 8, 0)?.toString() ?: return true
+        val before = connection.getTextBeforeCursor(typedLen + 40, 0)?.toString()
+            ?: return PrevWordContext(null, true, true)
         val prefix = if (typedLen > 0 && before.length >= typedLen) {
             before.substring(0, before.length - typedLen)
         } else {
             before
         }
         val trimmed = prefix.trimEnd(' ', '\t')
-        if (trimmed.isEmpty()) return true
-        val last = trimmed.last()
-        return last == '\n' || last == '\r' || last == '.' || last == '!' || last == '?' || last == ':' || last == '…'
+        if (trimmed.isEmpty()) return PrevWordContext(null, true, true)
+        val currIsSentenceStart = isSentenceBoundaryChar(trimmed.last())
+        if (currIsSentenceStart) return PrevWordContext(null, true, true)
+
+        // Only link prevWord when immediately separated by a single space (' ').
+        if (prefix.length - trimmed.length != 1 || prefix.last() != ' ') {
+            return PrevWordContext(null, false, true)
+        }
+
+        var wordStart = trimmed.length
+        while (wordStart > 0 && trimmed[wordStart - 1].isLetter()) {
+            wordStart--
+        }
+        if (wordStart == trimmed.length) {
+            return PrevWordContext(null, false, true)
+        }
+        // Reject if prevWord is glued to digits or path/email symbols (e.g. "v1.0", "a@b")
+        if (wordStart > 0 && (trimmed[wordStart - 1].isDigit() || trimmed[wordStart - 1] in "_@/.")) {
+            return PrevWordContext(null, false, true)
+        }
+        val prevWord = trimmed.substring(wordStart)
+        val beforePrev = trimmed.substring(0, wordStart).trimEnd(' ', '\t')
+        val prevIsSentenceStart = beforePrev.isEmpty() || isSentenceBoundaryChar(beforePrev.last())
+        return PrevWordContext(prevWord, false, prevIsSentenceStart)
     }
 
     /** A separator was committed; may apply a retroactive English correction to previous words. */
@@ -449,26 +711,128 @@ object VietTelexHooks {
         wordComposer.syncVietTelexState(false, false)
     }
 
+    /**
+     * Resets Telex context on an `onUpdateSelection` cursor/composition update while keeping
+     * delete-and-retype Personal Typo-Pair tracking alive if the OEM/app merely emitted an
+     * out-of-sync selection callback at the exact edit site during backspacing. Also records a
+     * pending observation if the app cleared the field (e.g. on-screen Send) right after retyping.
+     */
+    @JvmStatic
+    fun resetContextOnSelectionUpdate(
+        wordComposer: WordComposer,
+        connection: RichInputConnection,
+        newSelStart: Int,
+        newSelEnd: Int,
+        context: Context?,
+    ) {
+        val vt = wordComposer.vietTelexCombiner ?: return
+        if (newSelStart == 0 && newSelEnd == 0 && !connection.hasTextAfterCursor()) {
+            recordPendingPersonalLearnFromComposing(wordComposer, context)
+        }
+        val savedLearn = vt.personalLearnState
+        vt.resetContext()
+        wordComposer.syncVietTelexState(false, false)
+
+        if (savedLearn != null
+            && newSelStart == newSelEnd
+            && savedLearn.wordStartPos >= 0
+            && newSelStart in savedLearn.wordStartPos..(savedLearn.wordStartPos + savedLearn.wrongSurfaceLen + 1)
+        ) {
+            if (newSelStart == savedLearn.wordStartPos) {
+                if (matchesAnchorAtCursor(connection, savedLearn.anchorBeforeWord)) {
+                    vt.personalLearnState = savedLearn.copy(
+                        stage = VietTelexCombiner.PersonalLearnStage.DELETED_AWAITING_REPLACEMENT,
+                        deletedIntoWrongWord = true,
+                    )
+                }
+            } else if (savedLearn.stage == VietTelexCombiner.PersonalLearnStage.DELETING_RAW_WRONG
+                || savedLearn.stage == VietTelexCombiner.PersonalLearnStage.JUST_COMMITTED_SPACE
+            ) {
+                val deletedInto = savedLearn.deletedIntoWrongWord
+                    || newSelStart < savedLearn.wordStartPos + savedLearn.wrongSurfaceLen
+                vt.personalLearnState = savedLearn.copy(
+                    stage = VietTelexCombiner.PersonalLearnStage.DELETING_RAW_WRONG,
+                    deletedIntoWrongWord = deletedInto,
+                )
+            }
+        }
+    }
+
     // ---- Suggest ----
 
-    /** Adds Vietnamese completions and slip corrections to [suggestionsContainer]. */
+    /**
+     * Adds Vietnamese 3-slot soft diacritic/hỏi-ngã/onset suggestions (ranked by Bigram + frequency)
+     * or falls back to prefix completions and slip suggestions.
+     *
+     * @return `true` when soft 3-slot Vietnamese suggestions were placed (caller MUST keep
+     *         `willAutoCorrect = false` so Space never auto-replaces while typing).
+     */
     @JvmStatic
+    @JvmOverloads
     fun addSuggestions(
-        wordComposer: WordComposer, typedWordString: String,
-        suggestionsContainer: ArrayList<SuggestedWordInfo>, currentLocale: Locale
-    ) {
-        if (!wordComposer.isComposingWord) return
-        if (currentLocale.language != "vi" && wordComposer.vietTelexRawKeystrokes == null) return
+        wordComposer: WordComposer,
+        typedWordString: String,
+        suggestionsContainer: ArrayList<SuggestedWordInfo>,
+        currentLocale: Locale,
+        ngramContext: NgramContext? = null,
+        settingsValues: SettingsValues? = null,
+    ): Boolean {
+        if (!wordComposer.isComposingWord) return false
+        if (currentLocale.language != "vi" && wordComposer.vietTelexRawKeystrokes == null) return false
+        if (settingsValues != null) {
+            val attrs = settingsValues.mInputAttributes
+            if (attrs.mIsPasswordField || attrs.isTypeNull()) return false
+            if (helium314.keyboard.latin.utils.InputTypeUtils.isUriOrEmailType(attrs.mInputType)) return false
+        }
         val raw = wordComposer.vietTelexRawKeystrokes ?: typedWordString
-        if (raw.isEmpty() || typedWordString.isEmpty()) return
+        if (raw.isEmpty() || typedWordString.isEmpty()) return false
+        if (!typedWordString.all { it.isLetter() }) return false
 
-        val pool = VNSuggest.matches(typedWordString, poolLimit = 24, excluding = typedWordString.lowercase())
+        val prevWord = if (ngramContext != null && !ngramContext.isBeginningOfSentenceContext) {
+            ngramContext.getNthPrevWord(1)?.toString()
+        } else null
+
+        val pool = runCatching {
+            VNSuggest.matches(typedWordString, poolLimit = 24, excluding = typedWordString.lowercase(currentLocale))
+        }.getOrDefault(emptyList())
+
+        fun info(word: String, score: Int) = SuggestedWordInfo(
+            word, "", score, SuggestedWordInfo.KIND_CORRECTION, Dictionary.DICTIONARY_USER_TYPED,
+            SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE
+        )
+
+        // Lane 2: Soft 3-slot contextual suggestions for unaccented words, hỏi/ngã, and tr/ch, s/x, l/n.
+        val softThreeSlots = VietBigramDictionary.suggestThreeSlots(
+            typedWord = typedWordString,
+            prevWord = prevWord,
+            extraLexiconCandidates = pool.map { it.word },
+            maxResults = 3,
+        )
+        if (softThreeSlots.isNotEmpty()) {
+            suggestionsContainer.clear()
+            var score = SuggestedWordInfo.MAX_SCORE - 10
+            for (cand in softThreeSlots) {
+                suggestionsContainer.add(info(cand, score))
+                score--
+            }
+            return true
+        }
+
         val autoFixAdjacent = VietTelexSettings.current?.autoFixAdjacent != false
         val fix = if (autoFixAdjacent && pool.isEmpty() && raw.length >= 2) {
-            AdjacentKeyFixer.lexiconCorrection(raw, { VietTelexCombiner.composeTrial(it) }, false)
+            runCatching { AdjacentKeyFixer.lexiconCorrection(raw, { VietTelexCombiner.composeTrial(it) }, false) }.getOrNull()
         } else null
-        val slip = if (autoFixAdjacent && fix == null && raw.length >= 2) {
-            AdjacentKeyFixer.lexiconToneSlip(raw, { VietTelexCombiner.composeTrial(it) }, false)
+        val slipSuggestion = if (fix == null && raw.length >= 2
+            && (VietTelexSettings.current?.telexSlipFix ?: VietTelexSettings.DEFAULT)
+        ) {
+            VietTelexSlipFixer.fix(
+                rawKeystrokes = raw,
+                committedWord = typedWordString,
+                isSentenceStart = ngramContext == null || ngramContext.isBeginningOfSentenceContext,
+            )
+        } else null
+        val slip = if (autoFixAdjacent && fix == null && slipSuggestion == null && raw.length >= 2) {
+            runCatching { AdjacentKeyFixer.lexiconToneSlip(raw, { VietTelexCombiner.composeTrial(it) }, false) }.getOrNull()
         } else null
 
         // follow the case of what is being typed: "Viê" → "Việt", "VIÊ" → "VIỆT"
@@ -481,10 +845,6 @@ object VietTelexHooks {
             capitalizeFirst -> word.replaceFirstChar { it.uppercase() }
             else -> word
         }
-        fun info(word: String, score: Int) = SuggestedWordInfo(
-            word, "", score, SuggestedWordInfo.KIND_CORRECTION, Dictionary.DICTIONARY_USER_TYPED,
-            SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE
-        )
 
         val typedLower = typedWordString.lowercase()
         val placed = HashSet<String>()
@@ -503,6 +863,7 @@ object VietTelexHooks {
         }
 
         if (fix != null) place(fix, SuggestedWordInfo.MAX_SCORE - 1)
+        else if (slipSuggestion != null) place(slipSuggestion, SuggestedWordInfo.MAX_SCORE - 1)
 
         var score = SuggestedWordInfo.MAX_SCORE - 10
         for (candidate in pool.take(5)) {
@@ -510,5 +871,6 @@ object VietTelexHooks {
         }
 
         if (slip != null) place(slip, score)
+        return false
     }
 }

@@ -18,6 +18,7 @@ import java.util.ArrayList
  */
 class VietTelexCombiner : Combiner {
     data class SlipFixRecord(val originalWord: String, val fixedWord: String)
+    data class RetroBigramFixRecord(val originalPrev: String, val fixedPrev: String, val currWord: String)
     data class PendingSlipUndo(val originalWord: String, val fixedWord: String, val separator: String)
 
     enum class PersonalLearnStage {
@@ -31,6 +32,8 @@ class VietTelexCombiner : Combiner {
         val rawWrong: String,
         val wordStartPos: Int,
         val anchorBeforeWord: String,
+        val deletedIntoWrongWord: Boolean = false,
+        val wrongSurfaceLen: Int = rawWrong.length,
     )
 
     val engine = TelexEngine()
@@ -40,6 +43,7 @@ class VietTelexCombiner : Combiner {
     private var isResumedLocked = false
     var cursorAtWordEnd = true
     var lastSlipFix: SlipFixRecord? = null
+    var lastRetroBigramFix: RetroBigramFixRecord? = null
     var pendingSlipUndo: PendingSlipUndo? = null
     var lastCommittedWord: String? = null
     var lastCommittedRaw: String? = null
@@ -129,6 +133,7 @@ class VietTelexCombiner : Combiner {
         boundaryCommittedWord = null
         pendingSlipUndo = null
         lastSlipFix = null
+        lastRetroBigramFix = null
 
         if (isResumedLocked) {
             committedPrefix.appendCodePoint(codePoint)
@@ -182,7 +187,13 @@ class VietTelexCombiner : Combiner {
      * context and reopen state.
      */
     @JvmOverloads
-    fun commitBoundary(applySlipFix: Boolean = false, isSentenceStart: Boolean = true): String {
+    fun commitBoundary(
+        applySlipFix: Boolean = false,
+        isSentenceStart: Boolean = true,
+        prevWord: String? = null,
+        prevIsSentenceStart: Boolean = true,
+        allowBigramAutoFix: Boolean = true,
+    ): String {
         val vs = VietTelexSettings.current
         syncSettings(vs)
         boundaryCommittedWord?.let { return it }
@@ -190,6 +201,7 @@ class VietTelexCombiner : Combiner {
             pendingSeedWord = null
             boundaryCommittedWord = w
             lastSlipFix = null
+            lastRetroBigramFix = null
             lastCommittedWord = w
             lastCommittedRaw = w
             return w
@@ -198,20 +210,38 @@ class VietTelexCombiner : Combiner {
         val rawBeforeCommit = if (!engine.isEmpty) engine.rawKeystrokes else null
         val tail = if (!engine.isEmpty) engine.commitText(autoRestore) else ""
         lastSlipFix = null
-        val fixedTail = if (applySlipFix && committedPrefix.isEmpty() && rawBeforeCommit != null
+        lastRetroBigramFix = null
+        val slipEnabled = applySlipFix && committedPrefix.isEmpty() && rawBeforeCommit != null
             && (vs?.telexSlipFix ?: VietTelexSettings.DEFAULT)
-        ) {
+        val effectivePrev = if (allowBigramAutoFix) prevWord else null
+        val fixedTail = if (slipEnabled) {
             val fixed = VietTelexSlipFixer.fix(
                 rawKeystrokes = rawBeforeCommit,
                 committedWord = tail,
                 isSentenceStart = isSentenceStart,
                 settings = vs,
+                prevWord = effectivePrev,
             )
             if (fixed != null && fixed != tail) {
                 engine.forgetLastCommit()
                 lastSlipFix = SlipFixRecord(originalWord = tail, fixedWord = fixed)
                 fixed
             } else {
+                if (!effectivePrev.isNullOrEmpty() && tail.isNotEmpty()) {
+                    val retroPrev = VietTelexSlipFixer.fixRetroactiveBigram(
+                        prevWord = effectivePrev,
+                        currWord = tail,
+                        prevIsSentenceStart = prevIsSentenceStart,
+                    )
+                    if (retroPrev != null && retroPrev != effectivePrev) {
+                        engine.forgetLastCommit()
+                        lastRetroBigramFix = RetroBigramFixRecord(
+                            originalPrev = effectivePrev,
+                            fixedPrev = retroPrev,
+                            currWord = tail,
+                        )
+                    }
+                }
                 tail
             }
         } else {
@@ -341,6 +371,7 @@ class VietTelexCombiner : Combiner {
         isResumedLocked = false
         cursorAtWordEnd = true
         lastSlipFix = null
+        lastRetroBigramFix = null
         pendingSlipUndo = null
         lastCommittedWord = null
         lastCommittedRaw = null

@@ -116,25 +116,37 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         val firstOccurrenceOfTypedWordInSuggestions = SuggestedWordInfo.removeDupsAndTypedWord(capitalizedTypedWord, suggestionsContainer)
         makeFirstTwoSuggestionsNonEmoji(suggestionsContainer)
 
-        VietTelexHooks.addSuggestions(wordComposer, typedWordString, suggestionsContainer, mDictionaryFacilitator.currentLocale)
-
-        val (allowsToBeAutoCorrected, hasAutoCorrection) = shouldBeAutoCorrected(
-            trailingSingleQuotesCount,
-            capitalizedTypedWord,
-            suggestionsContainer.firstOrNull(),
-            {
-                val first = suggestionsContainer.firstOrNull() ?: suggestionResults.first()
-                val suggestions = getNextWordSuggestions(ngramContext, keyboard, inputStyleIfNotPrediction, settingsValuesForSuggestion)
-                val suggestionForFirstInContainer = suggestions.firstOrNull { it.word == first.word }
-                val suggestionForTypedWord = suggestions.firstOrNull { it.word == capitalizedTypedWord }
-                suggestionForFirstInContainer to suggestionForTypedWord
-            },
-            isCorrectionEnabled,
+        val usedSoftVietSuggestions = VietTelexHooks.addSuggestions(
             wordComposer,
-            suggestionResults,
-            firstOccurrenceOfTypedWordInSuggestions,
-            typedWordFirstOccurrenceWordInfo
+            typedWordString,
+            suggestionsContainer,
+            mDictionaryFacilitator.currentLocale,
+            ngramContext,
+            Settings.getValues(),
         )
+
+        val (allowsToBeAutoCorrected, rawHasAutoCorrection) = if (usedSoftVietSuggestions) {
+            false to false
+        } else {
+            shouldBeAutoCorrected(
+                trailingSingleQuotesCount,
+                capitalizedTypedWord,
+                suggestionsContainer.firstOrNull(),
+                {
+                    val first = suggestionsContainer.firstOrNull() ?: suggestionResults.first()
+                    val suggestions = getNextWordSuggestions(ngramContext, keyboard, inputStyleIfNotPrediction, settingsValuesForSuggestion)
+                    val suggestionForFirstInContainer = suggestions.firstOrNull { it.word == first.word }
+                    val suggestionForTypedWord = suggestions.firstOrNull { it.word == capitalizedTypedWord }
+                    suggestionForFirstInContainer to suggestionForTypedWord
+                },
+                isCorrectionEnabled,
+                wordComposer,
+                suggestionResults,
+                firstOccurrenceOfTypedWordInSuggestions,
+                typedWordFirstOccurrenceWordInfo
+            )
+        }
+        val hasAutoCorrection = rawHasAutoCorrection
         val typedWordInfo = SuggestedWordInfo(typedWordString, "", SuggestedWordInfo.MAX_SCORE,
             SuggestedWordInfo.KIND_TYPED, typedWordFirstOccurrenceWordInfo?.sourceDict ?: Dictionary.DICTIONARY_USER_TYPED,
             SuggestedWordInfo.NOT_AN_INDEX , SuggestedWordInfo.NOT_A_CONFIDENCE)
@@ -157,10 +169,12 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         // If there is an incoming autocorrection, make sure typed word is shown, so user is able to override it.
         // Otherwise, if the relevant setting is enabled, show the typed word in the middle.
         val typedWordWasCapitalized = capitalizedTypedWord != typedWordString
-        val correctToCapitalizedWord = typedWordWasCapitalized && isCorrectionEnabled && Settings.getValues().mAutoCorrectCapitalizedSuggestion
+        val correctToCapitalizedWord = !usedSoftVietSuggestions && typedWordWasCapitalized && isCorrectionEnabled
+            && Settings.getValues().mAutoCorrectCapitalizedSuggestion
             && !wordComposer.isCursorFrontOrMiddleOfComposingWord && typedWordString.drop(1).none { it.isUpperCase() }
         val indexOfTypedWord = 1 + if (hasAutoCorrection) SuggestedWords.INDEX_OF_AUTO_CORRECTION else SuggestedWords.INDEX_OF_TYPED_WORD
         if (
+            !usedSoftVietSuggestions &&
             (hasAutoCorrection
                 || (Settings.getValues().mCenterSuggestionTextToEnter && !wordComposer.isResumed)
                 || typedWordWasCapitalized

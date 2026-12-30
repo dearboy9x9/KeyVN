@@ -1,4 +1,5 @@
 import com.android.build.api.variant.ApplicationVariant
+import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -14,15 +15,37 @@ android {
     val customVersionName = providers.gradleProperty("customVersionName")
         .orNull?.takeIf { it.isNotBlank() }
 
-    val keystoreFilePath = providers.environmentVariable("KEYSTORE_FILE")
+    val envKeystorePath = providers.environmentVariable("KEYSTORE_FILE")
         .orNull?.takeIf { it.isNotBlank() }
-    val releaseKeystoreFile = keystoreFilePath?.let { file(it) }?.takeIf { it.isFile }
+    val localKeystorePropsPath = providers.gradleProperty("keystorePropertiesFile")
+        .orNull?.takeIf { it.isNotBlank() }
+        ?: providers.environmentVariable("KEYSTORE_PROPERTIES_FILE")
+            .orNull?.takeIf { it.isNotBlank() }
+    val localKeystorePropsFile = localKeystorePropsPath?.let { file(it) }?.takeIf { it.isFile }
+    val localKeystoreProps = Properties().apply {
+        if (localKeystorePropsFile != null) {
+            localKeystorePropsFile.inputStream().use { load(it) }
+        }
+    }
+
+    val releaseKeystoreFile = envKeystorePath?.let { file(it) }?.takeIf { it.isFile }
+        ?: localKeystoreProps.getProperty("storeFile")?.trim()?.takeIf { it.isNotEmpty() }?.let { rawPath ->
+            val candidate = file(rawPath)
+            if (candidate.isFile) candidate
+            else localKeystorePropsFile?.parentFile?.resolve(rawPath)?.takeIf { it.isFile }
+        }
+    val releaseStorePassword = providers.environmentVariable("KEYSTORE_PASSWORD").orNull
+        ?: localKeystoreProps.getProperty("storePassword")?.trim()
+    val releaseKeyAlias = providers.environmentVariable("KEY_ALIAS").orNull
+        ?: localKeystoreProps.getProperty("keyAlias")?.trim()
+    val releaseKeyPassword = providers.environmentVariable("KEY_PASSWORD").orNull
+        ?: localKeystoreProps.getProperty("keyPassword")?.trim()
 
     defaultConfig {
         applicationId = "com.kien.ioskeyboard"
         minSdk = 21
         targetSdk = 37
-        versionCode = 4300 + versionCodeOffset
+        versionCode = 4400 + versionCodeOffset
         versionName = customVersionName ?: "4.3-beta1"
         ndk {
             abiFilters.clear()
@@ -35,9 +58,9 @@ android {
         create("release") {
             if (releaseKeystoreFile != null) {
                 storeFile = releaseKeystoreFile
-                storePassword = providers.environmentVariable("KEYSTORE_PASSWORD").orNull
-                keyAlias = providers.environmentVariable("KEY_ALIAS").orNull
-                keyPassword = providers.environmentVariable("KEY_PASSWORD").orNull
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
             }
         }
     }

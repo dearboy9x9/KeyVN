@@ -333,33 +333,108 @@ class VietTelexSlipFixerTest {
         assertNull(VietTelexSlipFixer.fix("hoomvnay", ignoredWords = setOf("hoomvnay")))
     }
 
+    // ---- Missing-key slip recovery (e.g. koong -> không, ngưoi -> người) ----
+
+    @Test
+    fun missingKey_fixesKoongAndNguoiPreservingCase() {
+        // Core real-device regressions: Koong -> Không, koong -> không, ngưoi -> người
+        assertEquals("không", VietTelexSlipFixer.fix("koong"))
+        assertEquals("Không", VietTelexSlipFixer.fix("Koong", isSentenceStart = true))
+        assertEquals("không", VietTelexSlipFixer.fix("koong", isSentenceStart = false))
+        // Mid-sentence capitalized proper noun remains protected
+        assertNull(VietTelexSlipFixer.fix("Koong", isSentenceStart = false))
+
+        // Composed Unicode missing-key variants
+        assertEquals("không", VietTelexSlipFixer.fix("kông"))
+        assertEquals("Không", VietTelexSlipFixer.fix("Kông", isSentenceStart = true))
+        assertEquals("không", VietTelexSlipFixer.fix("khôg"))
+        assertEquals("không", VietTelexSlipFixer.fix("khoog"))
+        assertEquals("người", VietTelexSlipFixer.fix("ngưoi"))
+        assertEquals("Người", VietTelexSlipFixer.fix("Ngưoi", isSentenceStart = true))
+        assertEquals("người", VietTelexSlipFixer.fix("ngưoif"))
+        assertEquals("người", VietTelexSlipFixer.fix("ngươf"))
+        assertEquals("được", VietTelexSlipFixer.fix("đưoc"))
+        assertEquals("trước", VietTelexSlipFixer.fix("trưoc"))
+        assertEquals("nước", VietTelexSlipFixer.fix("nưoc"))
+        assertEquals("những", VietTelexSlipFixer.fix("nhữg"))
+        assertEquals("cũng", VietTelexSlipFixer.fix("cũg"))
+        assertEquals("những", VietTelexSlipFixer.fix("nhuwgx"))
+
+        // Offline sentence proofreader handles Koong/koong/ngưoi cleanly
+        assertEquals(
+            "Không biết người ấy không đi",
+            VietTelexSlipFixer.proofreadSentenceOffline("koong biết ngưoi ấy koong đi")
+        )
+
+        // Combiner end-to-end: typing "Koong" + Space boundary fixes to "Không" and records SlipFixRecord
+        val combiner = VietTelexCombiner()
+        for (ch in "Koong") {
+            combiner.processEvent(arrayListOf(), Event.createSoftwareKeypressEvent(ch.code, 0, 0, 0, false))
+        }
+        val fixedCap = combiner.commitBoundary(applySlipFix = true, isSentenceStart = true)
+        assertEquals("Không", fixedCap)
+        assertNotNull(combiner.lastSlipFix)
+        assertEquals("Kông", combiner.lastSlipFix?.originalWord)
+        assertEquals("Không", combiner.lastSlipFix?.fixedWord)
+
+        // Lowercase mid-sentence Combiner end-to-end: typing "koong" + Space boundary fixes to "không"
+        combiner.reset()
+        for (ch in "koong") {
+            combiner.processEvent(arrayListOf(), Event.createSoftwareKeypressEvent(ch.code, 0, 0, 0, false))
+        }
+        val fixedLower = combiner.commitBoundary(applySlipFix = true, isSentenceStart = false)
+        assertEquals("không", fixedLower)
+        assertEquals("kông", combiner.lastSlipFix?.originalWord)
+        assertEquals("không", combiner.lastSlipFix?.fixedWord)
+    }
+
+    @Test
+    fun missingKey_neverAltersKoAbbreviationsValidVnOrEnglishWords() {
+        val mustStayNull = listOf(
+            // Vietnamese chat shorthand
+            "ko", "kh", "dc", "đc", "stk", "ok", "uk", "uh", "k",
+            // Valid Vietnamese word (archaic "ngươi" is valid and must never be rewritten)
+            "ngươi",
+            // English words with double vowels or k/w/j that must NEVER be falsely fixed
+            "kong", "noon", "soon", "moon", "boot", "root", "book", "look",
+            "cool", "room", "zoom", "loop", "pool", "tool", "door", "poor", "good",
+            "food", "mood", "wood", "coffee", "google", "choose", "loose", "goose",
+            "agree", "degree", "cookie", "screen", "sleep", "green", "speed", "sweet",
+            "bowl", "dawn", "lawn", "down", "town", "allow", "below", "arrow",
+            "windows", "update", "comment", "vietnam", "vieet",
+        )
+        for (token in mustStayNull) {
+            assertNull("Token '$token' must NOT be altered by missing-key recovery", VietTelexSlipFixer.fix(token))
+        }
+    }
+
     // ---- Personal Typo-Pair Learning lifecycle, priority & LRU ----
 
     @Test
     fun personalTypoPair_lifecycleLearnApplyAndUnlearnAfterTwoUndos() {
         val prefs = InMemorySharedPreferences()
 
-        // Before learning: neither "koong" nor "đưc" is auto-fixed
-        assertNull(VietTelexSlipFixer.fix("koong"))
+        // Before learning: neither "đưc" nor "dduwc" is auto-fixed
         assertNull(VietTelexSlipFixer.fix("đưc"))
+        assertNull(VietTelexSlipFixer.fix("dduwc"))
         assertTrue(VietTelexSlipFixer.isValidPersonalTypoPair("koong", "không"))
         assertTrue(VietTelexSlipFixer.isValidPersonalTypoPair("đưc", "được"))
         assertTrue(VietTelexSlipFixer.isValidPersonalTypoPair("dduwc", "được"))
 
         // Observation 1: not activated yet
-        assertFalse(VietTelexSettings.recordPersonalTypoObservation(prefs, "koong", "không"))
-        assertNull(VietTelexSlipFixer.fix("koong"))
+        assertFalse(VietTelexSettings.recordPersonalTypoObservation(prefs, "dduwc", "được"))
+        assertNull(VietTelexSlipFixer.fix("dduwc"))
 
-        // Observation 2: activates personal pair "koong" -> "không"
-        assertTrue(VietTelexSettings.recordPersonalTypoObservation(prefs, "koong", "không"))
-        assertEquals("không", VietTelexSettings.personalTypoPairs["koong"])
+        // Observation 2: activates personal pair "dduwc" -> "được" immediately in memory
+        assertTrue(VietTelexSettings.recordPersonalTypoObservation(prefs, "dduwc", "được"))
+        assertEquals("được", VietTelexSettings.personalTypoPairs["dduwc"])
 
         // 3rd time: automatically fixes with original capitalization preserved
-        assertEquals("không", VietTelexSlipFixer.fix("koong"))
-        assertEquals("Không", VietTelexSlipFixer.fix("Koong", isSentenceStart = true))
+        assertEquals("được", VietTelexSlipFixer.fix("dduwc"))
+        assertEquals("Được", VietTelexSlipFixer.fix("Dduwc", isSentenceStart = true))
         assertEquals(
-            "Tôi không đi làm",
-            VietTelexSlipFixer.proofreadSentenceOffline("tôi koong đilàm")
+            "Tôi được đi làm",
+            VietTelexSlipFixer.proofreadSentenceOffline("tôi dduwc đilàm")
         )
 
         // Same lifecycle for "đưc" -> "được"
@@ -369,19 +444,25 @@ class VietTelexSlipFixerTest {
         assertEquals("được", VietTelexSlipFixer.fix("đưc"))
         assertEquals("Được", VietTelexSlipFixer.fix("Đưc", isSentenceStart = true))
 
-        // 1st Backspace undo of "koong": count = 1, pair remains active
-        assertFalse(VietTelexSettings.recordSlipUndo(prefs, "koong"))
-        assertEquals("không", VietTelexSlipFixer.fix("koong"))
+        // 1st Backspace undo of "dduwc": count = 1, pair remains active
+        assertFalse(VietTelexSettings.recordSlipUndo(prefs, "dduwc"))
+        assertEquals("được", VietTelexSlipFixer.fix("dduwc"))
 
-        // 2nd Backspace undo of "koong": removes personal pair AND moves "koong" to Ignore List
-        assertTrue(VietTelexSettings.recordSlipUndo(prefs, "koong"))
-        assertFalse(VietTelexSettings.personalTypoPairs.containsKey("koong"))
-        assertTrue(VietTelexSettings.isWordIgnored("koong"))
-        assertNull(VietTelexSlipFixer.fix("koong"))
+        // 2nd Backspace undo of "dduwc": removes personal pair AND moves "dduwc" to Ignore List
+        assertTrue(VietTelexSettings.recordSlipUndo(prefs, "dduwc"))
+        assertFalse(VietTelexSettings.personalTypoPairs.containsKey("dduwc"))
+        assertTrue(VietTelexSettings.isWordIgnored("dduwc"))
+        assertNull(VietTelexSlipFixer.fix("dduwc"))
 
         // Further observations for an ignored word are skipped (Ignore List > Personal Pairs)
-        assertFalse(VietTelexSettings.recordPersonalTypoObservation(prefs, "koong", "không"))
-        assertFalse(VietTelexSettings.recordPersonalTypoObservation(prefs, "koong", "không"))
+        assertFalse(VietTelexSettings.recordPersonalTypoObservation(prefs, "dduwc", "được"))
+        assertFalse(VietTelexSettings.recordPersonalTypoObservation(prefs, "dduwc", "được"))
+        assertNull(VietTelexSlipFixer.fix("dduwc"))
+
+        // Ignore List also overrides built-in missing-key fix for "koong" after 2 undos
+        assertEquals("không", VietTelexSlipFixer.fix("koong"))
+        assertFalse(VietTelexSettings.recordSlipUndo(prefs, "koong"))
+        assertTrue(VietTelexSettings.recordSlipUndo(prefs, "koong"))
         assertNull(VietTelexSlipFixer.fix("koong"))
     }
 

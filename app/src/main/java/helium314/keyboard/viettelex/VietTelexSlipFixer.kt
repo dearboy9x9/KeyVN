@@ -159,7 +159,9 @@ object VietTelexSlipFixer {
         "cooler", "roller", "helper", "silver", "super", "paper", "tiger", "river", "liver",
         "mother", "father", "brother", "rather", "gather", "bother", "either", "neither",
         "together", "another", "however", "forever", "cartoon", "balloon", "monsoon",
-        "bedroom", "boomer", "booster",
+        "bedroom", "boomer", "booster", "moon", "noon", "soon", "room", "cool", "book", "look",
+        "boot", "root", "door", "poor", "loop", "pool", "tool", "mood", "choose", "loose",
+        "goose", "cookie", "agree", "degree", "bowl", "dawn", "lawn", "allow", "below", "arrow",
     )
 
     private val ENGLISH_CONSONANT_CLUSTERS = arrayOf(
@@ -246,6 +248,7 @@ object VietTelexSlipFixer {
         settings: VietTelexSettings.Values? = VietTelexSettings.current,
         ignoredWords: Set<String> = VietTelexSettings.ignoredWords,
         personalTypoPairs: Map<String, String> = VietTelexSettings.personalTypoPairs,
+        prevWord: String? = null,
     ): String? {
         val surface = committedWord.ifEmpty { rawKeystrokes }
         if (surface.length !in 2..20 || rawKeystrokes.length !in 2..20) return null
@@ -259,8 +262,19 @@ object VietTelexSlipFixer {
         // 1. Personal learned whitelist (from >= 2 instant-undo actions) — highest priority.
         if (lowerSurface in ignoredWords || lowerRaw in ignoredWords) return null
 
-        // 2. If already a 100% valid standard Vietnamese syllable, never alter it.
-        if (isValidVietnameseSyllable(surface)) return null
+        // 2. If already a 100% valid standard Vietnamese syllable, never run Tiers 1-5;
+        //    only check Lane-1 high-confidence Bigram context fix when prevWord is available.
+        if (isValidVietnameseSyllable(surface)) {
+            if (!prevWord.isNullOrEmpty()) {
+                return VietBigramDictionary.findHighConfidenceForwardFix(
+                    prevWord = prevWord,
+                    currWord = surface,
+                    isSentenceStart = isSentenceStart,
+                    ignoredWords = ignoredWords,
+                )?.fixedWord
+            }
+            return null
+        }
 
         // 3. Respect explicit Telex double-tap undo (e.g. "tuww" -> "tuw", "ass" -> "as", "aaa" -> "aa").
         if (committedWord.isNotEmpty()
@@ -299,6 +313,13 @@ object VietTelexSlipFixer {
                 unicodeToTelex(surface)
             }
 
+            // ---- Broken Unicode ưo/uơ diphthong (missing horn spread and/or tone, e.g. ngưoi -> người) ----
+            if (hasVnDiacritic && ("ưo" in lowerSurface || "uơ" in lowerSurface)) {
+                fixBrokenUoDiphthong(lowerSurface, settings)?.let {
+                    return applyOriginalCase(it, surface)
+                }
+            }
+
             // ---- Tier 1 (Cost 1): Doubled leading/trailing consonants & stray 'w' slips ----
             fixTier1(surface, lowerSurface, rawKeystrokes, lowerRaw, settings)?.let {
                 return applyOriginalCase(it, surface)
@@ -325,6 +346,11 @@ object VietTelexSlipFixer {
             fixTier4(surface, lowerSurface, rawKeystrokes, lowerRaw, asciiTelex, settings)?.let {
                 return applyOriginalCase(it, surface)
             }
+
+            // ---- Tier 4B: Common missing-key slips (e.g. koong -> không, khôg -> không, ngươf -> người) ----
+            fixMissingKey(lowerSurface, lowerRaw, asciiTelex, hasVnDiacritic, settings)?.let {
+                return applyOriginalCase(it, surface)
+            }
         }
 
         // ---- Tier 5 (Cost 5): Space-splitting (missing Space or bottom-row v/b/n/m slip) ----
@@ -333,6 +359,28 @@ object VietTelexSlipFixer {
         }
 
         return null
+    }
+
+    /**
+     * Retroactive Lane-1 Bigram fix on [prevWord] once [currWord] is committed on Space
+     * (e.g. `từ động` -> `tự động`, `sữa chữa` -> `sửa chữa`), strictly tone-only and
+     * skipped when `score(prevWord, currWord) > 0` or either token is ignored.
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun fixRetroactiveBigram(
+        prevWord: String?,
+        currWord: String,
+        prevIsSentenceStart: Boolean = true,
+        ignoredWords: Set<String> = VietTelexSettings.ignoredWords,
+    ): String? {
+        if (prevWord.isNullOrEmpty()) return null
+        return VietBigramDictionary.findHighConfidenceRetroFix(
+            prevWord = prevWord,
+            currWord = currWord,
+            prevIsSentenceStart = prevIsSentenceStart,
+            ignoredWords = ignoredWords,
+        )?.fixedWord
     }
 
     /**
@@ -575,6 +623,14 @@ object VietTelexSlipFixer {
                 val ch = src[i]
                 val neighbors = AdjacentKeyFixer.neighbors[ch] ?: continue
                 for (nb in neighbors) {
+                    // Never substitute a consonant with a tone key when the word already carries a tone (e.g. cugx -> cufx -> cũ)
+                    if (ch !in TELEX_TONE_KEYS && nb in TELEX_TONE_KEYS && src.any { it in TELEX_TONE_KEYS }) {
+                        continue
+                    }
+                    // Never substitute an initial consonant with a vowel (e.g. kong -> oong -> ông)
+                    if (i == 0 && !isVowelChar(ch) && isVowelChar(nb)) {
+                        continue
+                    }
                     val substituted = src.substring(0, i) + nb + src.substring(i + 1)
                     if (substituted in PROTECTED_ENGLISH_WORDS || substituted in PROTECTED_CHAT_ABBREVIATIONS) continue
 
@@ -585,7 +641,7 @@ object VietTelexSlipFixer {
                         && (i > 0 || isVowelChar(ch) || VietCommonSyllables.frequency(direct) >= 200)
                     ) {
                         candidates.add(direct)
-                    } else if (nb == 'a' || nb == 'e' || nb == 'o') {
+                    } else if (i > 0 && (nb == 'a' || nb == 'e' || nb == 'o')) {
                         // Also try circumflex doubling (e.g. khpng -> p->oo -> khoong -> không)
                         val doubled = src.substring(0, i) + nb + nb + src.substring(i + 1)
                         val circ = composeCandidate(doubled, settings, allowImplicitDiphthong = false)
@@ -596,6 +652,168 @@ object VietTelexSlipFixer {
                         ) {
                             candidates.add(circ)
                         }
+                    }
+                }
+            }
+        }
+
+        return pickBestCandidate(candidates)
+    }
+
+    private val MISSING_KEY_LETTERS = charArrayOf(
+        'h', 'n', 'g', 'o', 'i', 'u', 'e', 'a', 'c', 't', 'm', 'p',
+    )
+
+    /**
+     * Recovers broken Vietnamese `ưo` / `uơ` Unicode diphthongs where horn spread and/or tone
+     * was missed (e.g. `ngưoi` -> `người`, `ngưoif` -> `người`, `đưoc` -> `được`,
+     * `trưoc` -> `trước`, `nưoc` -> `nước`).
+     */
+    private fun fixBrokenUoDiphthong(
+        lowerSurface: String,
+        settings: VietTelexSettings.Values?,
+    ): String? {
+        if (lowerSurface.length < 4) return null
+        if ("ưo" !in lowerSurface && "uơ" !in lowerSurface) return null
+        val telex = unicodeToTelex(lowerSurface)
+        val direct = composeStrict(telex, settings)
+        val hasTone = extractTone(lowerSurface) != null
+        if (direct != null && hasTone) return direct
+
+        val tonedCandidates = ArrayList<String>(5)
+        for (tone in TELEX_TONE_KEYS) {
+            val composed = composeStrict(telex + tone, settings) ?: continue
+            if (VietCommonSyllables.isCommon(composed)) {
+                tonedCandidates.add(composed)
+            }
+        }
+        val bestToned = pickBestCandidate(tonedCandidates)
+        if (direct == null) {
+            if (bestToned != null) {
+                val bestFreq = VietCommonSyllables.frequency(bestToned)
+                val secondFreq = tonedCandidates
+                    .asSequence()
+                    .filter { it != bestToned }
+                    .maxOfOrNull { VietCommonSyllables.frequency(it) } ?: 0
+                if (bestFreq >= 190 && bestFreq - secondFreq >= 20) {
+                    return bestToned
+                }
+            }
+            return null
+        }
+        if (bestToned != null) {
+            val bestFreq = VietCommonSyllables.frequency(bestToned)
+            val directFreq = VietCommonSyllables.frequency(direct)
+            if (bestFreq >= 200 && bestFreq - directFreq >= 30) {
+                return bestToned
+            }
+        }
+        return if (VietCommonSyllables.isCommon(direct)) direct else null
+    }
+
+    /**
+     * Recovers common single missing-key slips while strictly protecting chat abbreviations (`ko`, `đc`, `stk`),
+     * unaccented Vietnamese, and English words:
+     * - Missing `h` after initial `k` before non-{i,e,ê,y} vowel with a Vietnamese base diacritic
+     *   (`koong` -> `không`, `kông` -> `không`, `koongs` -> `khống`, `koon` -> `khôn`).
+     * - Missing single structural letter in broken tokens of length >= 4 that already carry
+     *   Vietnamese Unicode diacritics (`khôg` -> `không`, `ngươf` -> `người`, `nhữg` -> `những`,
+     *   `cũg` -> `cũng`) or unmistakable non-English Telex signals (`khoog` -> `không`, `dduwcj` -> `được`).
+     */
+    private fun fixMissingKey(
+        lowerSurface: String,
+        lowerRaw: String,
+        asciiTelex: String,
+        hasVnDiacritic: Boolean,
+        settings: VietTelexSettings.Values?,
+    ): String? {
+        val sources = buildList {
+            if (lowerRaw.all { it.code < 128 }) add(lowerRaw)
+            val la = asciiTelex.lowercase(VI_LOCALE)
+            if (la.all { it.code < 128 } && la !in this) add(la)
+        }
+
+        val candidates = LinkedHashSet<String>()
+
+        // Rule M1: Initial 'k' + non-{i,e,y} vowel -> missing 'h' in 'kh' onset (koong -> không, kông -> không)
+        for (src in sources) {
+            if (src.length >= 4 && src[0] == 'k' && src[1] in "aou") {
+                val withH = "kh" + src.substring(1)
+                val composed = composeStrict(withH, settings)
+                if (composed != null
+                    && hasBaseDiacritic(composed)
+                    && VietCommonSyllables.frequency(composed) >= 160
+                ) {
+                    candidates.add(composed)
+                }
+            }
+        }
+        pickBestCandidate(candidates)?.let { return it }
+
+        // Rule M2: Missing 1 structural (non-tone) letter in strongly-Vietnamese broken words
+        if (hasVnDiacritic) {
+            if (lowerSurface.length >= 4 || (lowerSurface.length == 3 && lowerSurface.endsWith('g'))) {
+                val minFreq = if (lowerSurface.length == 3) 200 else 180
+                for (i in 1..lowerSurface.length) {
+                    for (ins in MISSING_KEY_LETTERS) {
+                        if (lowerSurface.length == 3 && (i != 2 || ins != 'n')) continue
+                        val inserted = lowerSurface.substring(0, i) + ins + lowerSurface.substring(i)
+                        val composed = if (isValidVietnameseSyllable(inserted)) {
+                            inserted
+                        } else {
+                            composeStrict(unicodeToTelex(inserted), settings)
+                        }
+                        if (composed != null
+                            && hasVietnameseUnicodeChar(composed)
+                            && VietCommonSyllables.frequency(composed) >= minFreq
+                        ) {
+                            candidates.add(composed)
+                        }
+                    }
+                }
+                // Unicode stop-coda word missing tone (e.g. đươc -> được, trươc -> trước, nươc -> nước)
+                if (candidates.isEmpty() && extractTone(lowerSurface) == null) {
+                    val toneless = stripTonesLower(lowerSurface)
+                    if (VN_STOP_CODA_ENDINGS.any { toneless.endsWith(it) }) {
+                        val telex = unicodeToTelex(lowerSurface)
+                        val stopTones = ArrayList<String>(2)
+                        for (tone in VN_ALLOWED_STOP_TONES) {
+                            val composed = composeStrict(telex + tone, settings) ?: continue
+                            if (VietCommonSyllables.isCommon(composed)) stopTones.add(composed)
+                        }
+                        val best = pickBestCandidate(stopTones)
+                        if (best != null) {
+                            val bestFreq = VietCommonSyllables.frequency(best)
+                            val secondFreq = stopTones
+                                .asSequence()
+                                .filter { it != best }
+                                .maxOfOrNull { VietCommonSyllables.frequency(it) } ?: 0
+                            if (bestFreq >= 190 && bestFreq - secondFreq >= 20) {
+                                return best
+                            }
+                        }
+                    }
+                }
+            }
+            return pickBestCandidate(candidates)
+        }
+
+        // Pure ASCII: require strong non-English Telex signal and avoid English endings (-n/-t/-k/-e/etc.)
+        for (src in sources) {
+            if (src.length < 4) continue
+            val hasStrongTelexMarker = src.startsWith("dd")
+                || 'w' in src
+                || 'j' in src
+                || (("oo" in src || "aa" in src || "ee" in src) && src.last() in "gch")
+            if (!hasStrongTelexMarker) continue
+
+            for (i in 1 until src.length) {
+                for (ins in MISSING_KEY_LETTERS) {
+                    val inserted = src.substring(0, i) + ins + src.substring(i)
+                    if (inserted in PROTECTED_ENGLISH_WORDS || inserted in PROTECTED_CHAT_ABBREVIATIONS) continue
+                    val composed = composeStrict(inserted, settings) ?: continue
+                    if (hasBaseDiacritic(composed) && VietCommonSyllables.frequency(composed) >= 195) {
+                        candidates.add(composed)
                     }
                 }
             }
@@ -1231,10 +1449,15 @@ object VietTelexSlipFixer {
         val protectedRanges = PROTECTED_SPAN_REGEX.findAll(text).map { it.range }.toList()
         fun isProtectedIndex(idx: Int): Boolean = protectedRanges.any { idx in it }
 
-        // Pass 1: Fix broken alphabetic words outside protected spans.
+        // Pass 1: Fix broken alphabetic words and high-confidence Bigram context errors outside protected spans.
         val fixedBuf = StringBuilder(text.length + 8)
         var i = 0
         var atSentenceStart = true
+        var prevWord: String? = null
+        var prevWordBufStart = -1
+        var prevWordBufEnd = -1
+        var prevWordAtSentenceStart = true
+        var onlySpacesSincePrev = false
 
         while (i < text.length) {
             val span = protectedRanges.firstOrNull { it.first == i }
@@ -1243,6 +1466,8 @@ object VietTelexSlipFixer {
                 fixedBuf.append(rawSpan)
                 i = span.last + 1
                 atSentenceStart = false
+                prevWord = null
+                onlySpacesSincePrev = false
                 continue
             }
 
@@ -1256,6 +1481,7 @@ object VietTelexSlipFixer {
                 // Skip tokens glued directly to digits/path/email punctuation (e.g. v1.3.0, foo_bar)
                 val gluedLeft = start > 0 && (text[start - 1].isDigit() || text[start - 1] in "_@/.")
                 val gluedRight = i < text.length && (text[i].isDigit() || text[i] in "_@/")
+                val ctxPrev = if (onlySpacesSincePrev) prevWord else null
                 val replacement = if (!gluedLeft && !gluedRight) {
                     fix(
                         rawKeystrokes = token,
@@ -1264,14 +1490,56 @@ object VietTelexSlipFixer {
                         settings = settings,
                         ignoredWords = ignoredWords,
                         personalTypoPairs = personalTypoPairs,
+                        prevWord = ctxPrev,
                     ) ?: token
                 } else {
                     token
                 }
+
+                // Retroactive Bigram fix on immediately preceding word (e.g. "sữa chữa" -> "sửa chữa", "từ động" -> "tự động").
+                if (!gluedLeft && !gluedRight && ctxPrev != null && replacement == token
+                    && prevWordBufStart >= 0 && prevWordBufEnd <= fixedBuf.length
+                ) {
+                    val retroPrev = fixRetroactiveBigram(
+                        prevWord = ctxPrev,
+                        currWord = replacement,
+                        prevIsSentenceStart = prevWordAtSentenceStart,
+                        ignoredWords = ignoredWords,
+                    )
+                    if (retroPrev != null && retroPrev != ctxPrev) {
+                        fixedBuf.replace(prevWordBufStart, prevWordBufEnd, retroPrev)
+                    }
+                }
+
+                val wordStartInBuf = fixedBuf.length
                 fixedBuf.append(replacement)
+                val lastSpaceInRep = replacement.lastIndexOf(' ')
+                if (!gluedLeft && !gluedRight) {
+                    if (lastSpaceInRep >= 0) {
+                        prevWord = replacement.substring(lastSpaceInRep + 1)
+                        prevWordBufStart = wordStartInBuf + lastSpaceInRep + 1
+                        prevWordBufEnd = fixedBuf.length
+                        prevWordAtSentenceStart = false
+                    } else {
+                        prevWord = replacement
+                        prevWordBufStart = wordStartInBuf
+                        prevWordBufEnd = fixedBuf.length
+                        prevWordAtSentenceStart = atSentenceStart
+                    }
+                    onlySpacesSincePrev = true
+                } else {
+                    prevWord = null
+                    onlySpacesSincePrev = false
+                }
                 atSentenceStart = false
             } else {
                 fixedBuf.append(ch)
+                if (ch == ' ' || ch == '\t') {
+                    // Preserve prevWord across horizontal spaces
+                } else {
+                    prevWord = null
+                    onlySpacesSincePrev = false
+                }
                 if (ch == '\n' || ch == '\r' || ch == '.' || ch == '!' || ch == '?' || ch == '…') {
                     atSentenceStart = true
                 } else if (!ch.isWhitespace() && ch !in "\"'“‘([{") {

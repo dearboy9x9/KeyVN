@@ -225,6 +225,7 @@ public final class InputLogic {
     public void finishInput() {
         mLatinIME.mHandler.cancelLiveMathRecalc();
         if (mWordComposer.isComposingWord()) {
+            VietTelexHooks.recordPendingPersonalLearnFromComposing(mWordComposer, mLatinIME);
             mConnection.finishComposingText();
             StatsUtils.onWordCommitUserTyped(mWordComposer.getTypedWord(), mWordComposer.isBatchMode());
         }
@@ -369,6 +370,7 @@ public final class InputLogic {
     // interface
     public InputTransaction onPickSuggestionManually(SettingsValues settingsValues, SuggestedWordInfo suggestionInfo,
             CapsMode keyboardCapsMode, LatinIME.UIHandler handler) {
+        VietTelexHooks.recordPersonalLearnOnSuggestionPick(mWordComposer, suggestionInfo.getWord(), mLatinIME);
         VietTelexHooks.clearPendingSlipUndo(mWordComposer);
         if (isInlineEmojiSearchAction()) {
             deleteTextReplacedByEmoji();
@@ -529,7 +531,7 @@ public final class InputLogic {
             // we'd have the suggestion strip noticeably janky. To avoid that, we don't clear
             // it here, which means we'll keep outdated suggestions for a split second but the
             // visual result is better.
-            resetEntireInputState(newSelStart, newSelEnd, false /* clearSuggestionStrip */);
+            resetEntireInputStateOnSelectionUpdate(newSelStart, newSelEnd, false /* clearSuggestionStrip */);
         } else {
             // resetEntireInputState calls resetCachesUponCursorMove, but forcing the
             // composition to end. But in all cases where we don't reset the entire input
@@ -1043,6 +1045,7 @@ public final class InputLogic {
             if (InputTypeUtils.IME_ACTION_CUSTOM_LABEL == imeOptionsActionId) {
                 // Either we have an actionLabel and we should performEditorAction with
                 // actionId regardless of its value.
+                commitBeforeEditorAction(inputTransaction.getSettingsValues());
                 performEditorAction(editorInfo.actionId);
             } else if (EditorInfo.IME_ACTION_NONE != imeOptionsActionId) {
                 // We didn't have an actionLabel, but we had another action to execute.
@@ -1052,6 +1055,7 @@ public final class InputLogic {
                 // code for it - presumably it only handles one. It does not have to be treated
                 // in any specific way: anything that is not IME_ACTION_NONE should be sent to
                 // performEditorAction.
+                commitBeforeEditorAction(inputTransaction.getSettingsValues());
                 performEditorAction(imeOptionsActionId);
             } else {
                 // No action label, and the action from imeOptions is NONE: this is a regular
@@ -1272,7 +1276,7 @@ public final class InputLogic {
         }
         // isComposingWord() may have changed since we stored wasComposing
         if (mWordComposer.isComposingWord()) {
-            VietTelexHooks.finishBoundary(mWordComposer, mConnection, settingsValues, true);
+            VietTelexHooks.finishBoundary(mWordComposer, mConnection, settingsValues, true, Constants.CODE_SPACE == codePoint);
             if (settingsValues.mAutoCorrectEnabled && ! isInlineEmojiSearchAction()
                     && !VietTelexHooks.hasPendingSlipFix(mWordComposer)) {
                 final String separator = shouldAvoidSendingCode ? LastComposedWord.NOT_A_SEPARATOR
@@ -2269,6 +2273,18 @@ public final class InputLogic {
     }
 
     /**
+     * Finalizes any active VietTelex composing word and records pending delete-and-retype
+     * personal typo learning before executing a Send / Done / Go / Search editor action.
+     */
+    private void commitBeforeEditorAction(final SettingsValues settingsValues) {
+        if (mWordComposer.isComposingWord() && !isInlineEmojiSearchAction()) {
+            VietTelexHooks.finishBoundary(mWordComposer, mConnection, settingsValues, true);
+            commitTyped(settingsValues, LastComposedWord.NOT_A_SEPARATOR);
+        }
+        VietTelexHooks.recordPersonalLearnOnCommitWithoutSeparator(mWordComposer, mConnection, mLatinIME);
+    }
+
+    /**
      * @param actionId the action to perform
      */
     private void performEditorAction(final int actionId) {
@@ -2407,6 +2423,17 @@ public final class InputLogic {
      * @param clearSuggestionStrip whether this method should clear the suggestion strip.
      */
     // TODO: how is this different from startInput ?!
+    private void resetEntireInputStateOnSelectionUpdate(final int newSelStart, final int newSelEnd,
+            final boolean clearSuggestionStrip) {
+        final boolean shouldFinishComposition = mWordComposer.isComposingWord();
+        VietTelexHooks.resetContextOnSelectionUpdate(mWordComposer, mConnection, newSelStart, newSelEnd, mLatinIME);
+        resetComposingState(true /* alsoResetLastComposedWord */);
+        if (clearSuggestionStrip) {
+            mSuggestionStripViewAccessor.setNeutralSuggestionStrip();
+        }
+        mConnection.resetCachesUponCursorMoveAndReturnSuccess(newSelStart, newSelEnd, shouldFinishComposition);
+    }
+
     private void resetEntireInputState(final int newSelStart, final int newSelEnd,
             final boolean clearSuggestionStrip) {
         final boolean shouldFinishComposition = mWordComposer.isComposingWord();
