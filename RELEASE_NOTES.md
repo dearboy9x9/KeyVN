@@ -20,14 +20,14 @@ https://github.com/user-attachments/assets/9f483e15-dd75-41f2-b7e9-be38c3e8c1d3
 
 ---
 
-## ✨ Tính năng nổi bật (đến v1.5.0)
+## ✨ Tính năng nổi bật (đến v1.6.0)
 
 | Nhóm tính năng | Chi tiết |
 |---|---|
 | **🇻🇳 Bỏ dấu Telex tự do + Vá trượt phím 4 tầng** | Bỏ dấu Telex tự do ở bất kỳ vị trí nào trong âm tiết, đặt dấu kiểu mới/cũ, tự bảo vệ từ tiếng Anh & từ viết tắt chat (`ko`, `đc`, `stk`, `clb`, `150k`...). Tự động sửa trượt phím ngoại tuyến 4 tầng cực nhanh (<2ms/từ: `kôhng → không`, `ngưiof → người`, `tinegs → tiếng`, `mouns → muốn`, `ttrường → trường`, `đượcc → được`, `vieetws → viết`, `tuej → tự`, `cpos → có`). |
 | **↩️ Hoàn tác 1 phím Backspace & Tự học từ bỏ qua** | Bấm **Backspace** ngay sau khi từ vừa tự sửa để lập tức khôi phục lại đúng từ gốc. Nếu hoàn tác cùng một từ **từ 2 lần trở lên**, bàn phím tự ghi nhớ vào **Danh sách trắng cá nhân** để không bao giờ tự sửa từ đó nữa (có mục quản lý & xóa trong Cài đặt). |
 | **✨ AI Sửa chính tả & Ngữ cảnh cả câu (Hybrid)** | Nút **✨ AI Sửa chính tả** ghim sẵn trên thanh công cụ (hoặc tùy chọn **bấm Space 2 lần**). Dùng **Gemini AI** sửa sạch chính tả, dấu câu và ngữ cảnh cả câu mà vẫn giữ nguyên giọng điệu tự nhiên, kèm nút **↩️ Hoàn tác** trong 6 giây. Khi **mất mạng hoặc chưa nhập API Key**, bàn phím tự động chuyển sang **Sửa nhanh ngoại tuyến (⚡)** không làm gián đoạn thao tác. |
-| **🧮 Tính nhẩm trực tiếp sau dấu `=`** | Gõ phép tính bất kỳ ngay trong ô chat rồi bấm `=` để ra kết quả tức thì (VD: `150k*4=600.000`, `2tr-350k=1.650.000`, `1.200.000*10%=120.000`), hỗ trợ `k`, `tr`, `%`, dấu chấm hàng nghìn, phẩy thập phân và tính nối tiếp. |
+| **🧮 Tính nhẩm trực tiếp sau dấu `=`** | Gõ phép tính bất kỳ ngay trong ô chat rồi bấm `=` để ra kết quả tức thì (VD: `150k*4=600.000`, `2tr-350k=1.650.000`, `1.200.000*10%=120.000`), hỗ trợ `k`, `tr`, `%`, dấu chấm hàng nghìn, phẩy thập phân và tính nối tiếp. Tự động sao chép kết quả dạng số trơn vào Clipboard (`600000`) và tự tính lại sau 1 giây khi quay lại sửa công thức (kể cả phép tính nối tiếp) mà vẫn giữ nguyên vị trí con trỏ. |
 | **🌐 Thanh dịch trực tiếp tích hợp 6 chiều** | Thanh dịch tích hợp ngay trên bàn phím, hỗ trợ dịch nhanh 6 chiều **Việt ⇄ Anh ⇄ Trung** và nút **Dịch Clipboard** 1 chạm để thay thế hoặc chèn thẳng vào ô nhập liệu. |
 | **🔊 Âm thanh phím cơ thật `Leobog HI8SE`** | Cắt trực tiếp từ bộ âm phím cơ thật **Leobog HI8SE** (4 biến thể phím chữ xoay vòng ngẫu nhiên + âm riêng cho Space, Backspace, Enter) cho cảm giác gõ trầm ấm, sống động; đi kèm chế độ **Êm đồng bộ theo phím chữ** không còn tiếng tạch tạch khó chịu. |
 | **📋 Chọn nhiều & xóa tùy chọn Clipboard (kèm Hoàn tác)** | Chế độ chọn nhiều mục để xóa nhanh trong lịch sử Clipboard với nút **Chọn chưa ghim** (bảo vệ mục đã ghim), thanh **↩️ Hoàn tác** 1 chạm phòng xóa nhầm và cơ chế chặn nội dung vừa xóa tự xuất hiện lại từ bộ nhớ tạm hệ thống. |

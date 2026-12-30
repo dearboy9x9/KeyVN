@@ -636,6 +636,28 @@ public final class RichInputConnection implements PrivateCommandPerformer {
         if (DEBUG_PREVIOUS_TEXT) checkConsistencyForDebug();
     }
 
+    /**
+     * Replaces [deleteAfterLength] characters immediately after the cursor with
+     * [replacementAfterCursor] while keeping the cursor at its exact original position.
+     * Must be invoked inside an active batch edit with no active composing text or selection.
+     */
+    public boolean replaceTextAfterCursorKeepingPosition(
+            final int deleteAfterLength, @NonNull final CharSequence replacementAfterCursor) {
+        if (DEBUG_BATCH_NESTING) checkBatchEdit();
+        if (deleteAfterLength < 0 || !isConnected()) {
+            return false;
+        }
+        if (deleteAfterLength > 0) {
+            mIC.deleteSurroundingText(0, deleteAfterLength);
+        }
+        if (replacementAfterCursor.length() > 0) {
+            // newCursorPosition = 0 keeps the cursor immediately before the inserted text,
+            // leaving text before cursor and mExpectedSelStart/mExpectedSelEnd unchanged.
+            mIC.commitText(replacementAfterCursor, 0);
+        }
+        return true;
+    }
+
     public void performEditorAction(final int actionId) {
         mIC = mParent.getCurrentInputConnection();
         if (isConnected()) {

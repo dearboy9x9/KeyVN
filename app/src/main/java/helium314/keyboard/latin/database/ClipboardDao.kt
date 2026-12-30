@@ -61,16 +61,73 @@ class ClipboardDao private constructor(private val db: Database) {
         sort()
     }
 
-    fun addClip(timestamp: Long, pinned: Boolean, text: String) = synchronized(this) {
+    fun addClip(timestamp: Long, pinned: Boolean, text: String) {
+        addOrUpdateClipReturningId(timestamp, pinned, text)
+    }
+
+    fun addOrUpdateClipReturningId(timestamp: Long, pinned: Boolean, text: String): Long = synchronized(this) {
         clearOldClips()
-        val existingIndex = cache.indexOfFirst { it.text == text }
-        if (existingIndex >= 0 && cache[existingIndex].timeStamp == timestamp)
-            return@synchronized // nothing to do
+        val existingIndex = cache.indexOfFirst { it.text == text && it.filename == null }
         if (existingIndex >= 0) {
-            updateTimestampAt(existingIndex, timestamp)
-            return@synchronized
+            val existing = cache[existingIndex]
+            if (existing.timeStamp != timestamp) {
+                updateTimestampAt(existingIndex, timestamp)
+            }
+            return@synchronized existing.id
         }
-        insertNewEntry(timestamp, pinned, text, null, null, null)
+        return@synchronized insertNewEntryReturningId(timestamp, pinned, text, null, null, null)
+    }
+
+    fun replaceClipTextById(
+        id: Long,
+        expectedOldText: String,
+        newText: String,
+        newTimestamp: Long
+    ): Long = synchronized(this) {
+        clearOldClips()
+        val oldIndex = cache.indexOfFirst { it.id == id }
+        val oldEntry = cache.getOrNull(oldIndex)
+        if (oldEntry == null || oldEntry.isPinned || oldEntry.filename != null || oldEntry.text != expectedOldText) {
+            return@synchronized addOrUpdateClipReturningId(newTimestamp, false, newText)
+        }
+        if (oldEntry.text == newText) {
+            if (oldEntry.timeStamp != newTimestamp) {
+                updateTimestampAt(oldIndex, newTimestamp)
+            }
+            return@synchronized oldEntry.id
+        }
+        val duplicateIndex = cache.indexOfFirst { it.id != id && it.text == newText && it.filename == null }
+        if (duplicateIndex >= 0) {
+            val duplicate = cache[duplicateIndex]
+            delete(listOf(oldEntry), deleteFiles = false)
+            val newDupIndex = cache.indexOfFirst { it.id == duplicate.id }
+            if (newDupIndex >= 0) {
+                val dupEntry = cache[newDupIndex]
+                dupEntry.timeStamp = newTimestamp
+                cache.sort()
+                val cv = ContentValues(1)
+                cv.put(COLUMN_TIMESTAMP, newTimestamp)
+                db.writableDatabase.update(TABLE, cv, "$COLUMN_ID = ?", arrayOf(dupEntry.id.toString()))
+            }
+            listener?.onClipsChanged()
+            return@synchronized duplicate.id
+        }
+        val updated = ClipboardHistoryEntry(
+            oldEntry.id,
+            newTimestamp,
+            oldEntry.isPinned,
+            newText,
+            oldEntry.filename,
+            oldEntry.mimeTypes
+        )
+        cache[oldIndex] = updated
+        cache.sort()
+        val cv = ContentValues(2)
+        cv.put(COLUMN_TEXT, newText)
+        cv.put(COLUMN_TIMESTAMP, newTimestamp)
+        db.writableDatabase.update(TABLE, cv, "$COLUMN_ID = ?", arrayOf(oldEntry.id.toString()))
+        listener?.onClipsChanged()
+        return@synchronized updated.id
     }
 
     fun addClipUri(timestamp: Long, pinned: Boolean, uri: Uri, description: ClipDescription, context: Context) = synchronized(this) {
@@ -120,6 +177,10 @@ class ClipboardDao private constructor(private val db: Database) {
 
     /** only public for restoring backups */
     fun insertNewEntry(timestamp: Long, pinned: Boolean, text: String?, filename: String?, mimeTypes: List<String>?, context: Context?) {
+        insertNewEntryReturningId(timestamp, pinned, text, filename, mimeTypes, context)
+    }
+
+    private fun insertNewEntryReturningId(timestamp: Long, pinned: Boolean, text: String?, filename: String?, mimeTypes: List<String>?, context: Context?): Long {
         val cv = ContentValues(5)
         cv.put(COLUMN_TIMESTAMP, timestamp)
         cv.put(COLUMN_PINNED, pinned)
@@ -135,6 +196,7 @@ class ClipboardDao private constructor(private val db: Database) {
         cache.add(entry)
         cache.sort()
         listener?.onClipInserted(cache.indexOf(entry))
+        return rowId
     }
 
     private fun updateTimestampAt(index: Int, timestamp: Long) {

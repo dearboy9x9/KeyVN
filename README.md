@@ -36,14 +36,14 @@ https://github.com/user-attachments/assets/9f483e15-dd75-41f2-b7e9-be38c3e8c1d3
 
 ---
 
-## ✨ Bảng tính năng nổi bật (v1.5.0)
+## ✨ Bảng tính năng nổi bật (v1.6.0)
 
 | Nhóm tính năng | Mô tả chi tiết |
 |---|---|
 | **🇻🇳 Bỏ dấu Telex tự do + Vá trượt phím 4 tầng** | Bỏ dấu Telex tự do ở bất kỳ vị trí nào trong âm tiết, hỗ trợ đặt dấu kiểu mới/cũ, tự bảo vệ từ tiếng Anh & từ viết tắt chat (`ko`, `đc`, `stk`, `clb`, `150k`...). Tự động sửa trượt phím ngoại tuyến 4 tầng (<2ms/từ): gộp ký tự lặp (`ttrường → trường`, `đượcc → được`), bỏ `w` thừa (`vieetws → viết`, `bietws → biết`), đảo phím lệch nhịp (`kôhng → không`, `ngưiof → người`, `tinegs → tiếng`, `mouns → muốn`), xóa ký tự quệt cạnh (`khônhg → không`, `cpos → có`) và thay phím lân cận (`tuej → tự`, `suej → sự`, `nuer → nữ`, `ngyoiwf → người`). |
 | **↩️ Hoàn tác 1 phím Backspace & Tự học từ bỏ qua** | Chạm **Backspace** ngay sau khi từ vừa tự sửa để khôi phục ngay lập tức về từ gốc. Khi bạn hoàn tác cùng một từ **từ 2 lần trở lên**, bàn phím tự học và lưu vào **Danh sách trắng cá nhân** để không tự sửa từ đó nữa (xem/xóa dễ dàng trong *Cài đặt → Từ đã học không tự sửa*). |
 | **✨ AI Sửa chính tả & Ngữ cảnh cả câu (Hybrid)** | Nút **✨ AI Sửa chính tả** ghim sẵn trên thanh công cụ (hoặc tùy chọn **bấm Space 2 lần**). Kết nối **Gemini AI** sửa sạch chính tả, lỗi trượt Telex, dấu câu và ngữ cảnh cả câu mà giữ nguyên 100% ý gốc & cách xưng hô thân mật, kèm nút **↩️ Hoàn tác** 6 giây. Khi **mất mạng hoặc chưa nhập API Key**, tự động chuyển sang **Sửa nhanh ngoại tuyến (⚡)** dựa trên lõi 4 tầng. |
-| **🧮 Tính nhẩm nhanh trực tiếp sau dấu `=`** | Gõ biểu thức toán học ngay trong ô chat rồi bấm `=` để tính tức thì (VD: `150k*4=600.000`, `2tr-350k=1.650.000`, `1.200.000*10%=120.000`), hỗ trợ `k`, `tr`, `%`, dấu chấm hàng nghìn, phẩy thập phân và tính nối tiếp. |
+| **🧮 Tính nhẩm nhanh trực tiếp sau dấu `=`** | Gõ biểu thức toán học ngay trong ô chat rồi bấm `=` để tính tức thì (VD: `150k*4=600.000`, `2tr-350k=1.650.000`, `1.200.000*10%=120.000`), hỗ trợ `k`, `tr`, `%`, dấu chấm hàng nghìn, phẩy thập phân và tính nối tiếp. Tự động sao chép kết quả dạng số trơn vào Clipboard (`600000`) và tự tính lại sau 1 giây khi quay lại sửa công thức (kể cả phép tính nối tiếp) mà vẫn giữ nguyên vị trí con trỏ. |
 | **🌐 Thanh dịch trực tiếp tích hợp 6 chiều** | Tích hợp trực tiếp ngay trên bàn phím, hỗ trợ dịch qua lại **Việt ⇄ Anh ⇄ Trung** và nút **Dịch Clipboard** 1 chạm để chèn hoặc thay thế nhanh đoạn văn đang soạn. |
 | **🔊 Âm thanh phím cơ thật `Leobog HI8SE`** | 2 chế độ âm thanh tinh gọn: **Leobog HI8SE** (cắt từ bản thu phím cơ thật với 4 biến thể phím chữ xoay vòng ngẫu nhiên + âm riêng cho Space, Backspace, Enter) và **Êm đồng bộ theo phím chữ** (loại bỏ tiếng tạch tạch chói tai). |
 | **📋 Quản lý Clipboard thông minh (Chọn nhiều & Hoàn tác)** | Chọn nhiều & xóa tùy chọn nội dung trong lịch sử Clipboard (nút **Chọn chưa ghim** 1 chạm bảo vệ mục đã ghim, **Hoàn tác 1 chạm** phòng xóa nhầm và chặn triệt để lỗi nội dung vừa xóa tự xuất hiện lại từ bộ nhớ tạm hệ thống). |

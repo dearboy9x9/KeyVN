@@ -7,6 +7,7 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.text.InputType
 import android.text.TextUtils
@@ -46,6 +47,10 @@ class ClipboardHistoryManager(
     private var clipboardSuggestionView: View? = null
     private var clipboardDao: ClipboardDao? = null
     private var tempPrimaryClip = false
+    private var lastAutoMathClipId: Long? = null
+    private var lastAutoMathClipText: String? = null
+    private var ignoreNextPrimaryClipText: String? = null
+    private var ignoreNextPrimaryClipUntilMs: Long = 0L
     private val deletionController = ClipboardDeletionController(deletedClipSuppressor)
     var onBatchDeletedListener: ((deletedCount: Int) -> Unit)? = null
 
@@ -86,6 +91,10 @@ class ClipboardHistoryManager(
             val content = clipItem.coerceToText(latinIME)
             if (TextUtils.isEmpty(content)) return
             val text = content.toString()
+            if (text == ignoreNextPrimaryClipText && SystemClock.elapsedRealtime() <= ignoreNextPrimaryClipUntilMs) {
+                ignoreNextPrimaryClipText = null
+                return
+            }
             if (deletionController.suppressor.shouldSuppressTextClip(text, rawSystemTimestamp)) {
                 return
             }
@@ -181,6 +190,58 @@ class ClipboardHistoryManager(
         }
     }
 
+    @JvmOverloads
+    fun copyMathResult(rawNumber: String, replaceLastAutoCopy: Boolean = false) {
+        if (rawNumber.isEmpty()) return
+        val now = System.currentTimeMillis()
+        var clipTimestamp = now
+        val cm = if (::clipboardManager.isInitialized) {
+            clipboardManager
+        } else {
+            try {
+                latinIME.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            } catch (_: Throwable) {
+                null
+            }
+        }
+        if (cm != null) {
+            ignoreNextPrimaryClipText = rawNumber
+            ignoreNextPrimaryClipUntilMs = SystemClock.elapsedRealtime() + AUTO_COPY_ECHO_SUPPRESS_MS
+            try {
+                val clip = ClipData.newPlainText(MATH_CLIP_LABEL, rawNumber)
+                cm.setPrimaryClip(clip)
+                val currentClip = cm.primaryClip
+                val rawSystemTimestamp = if (currentClip != null) {
+                    ClipboardManagerCompat.getRawClipTimestamp(currentClip)
+                } else {
+                    0L
+                }
+                if (rawSystemTimestamp > 0L) {
+                    clipTimestamp = rawSystemTimestamp
+                }
+            } catch (e: Throwable) {
+                Log.w(TAG, "could not copy math result to system clipboard", e)
+            }
+        }
+        val historyEnabled = try {
+            latinIME.mSettings.current.mClipboardHistoryEnabled
+        } catch (_: Throwable) {
+            false
+        }
+        if (!historyEnabled) return
+        val dao = clipboardDao ?: return
+        val previousId = lastAutoMathClipId
+        val previousText = lastAutoMathClipText
+        val newId = if (replaceLastAutoCopy && previousId != null && previousText != null) {
+            dao.replaceClipTextById(previousId, previousText, rawNumber, clipTimestamp)
+        } else {
+            dao.addOrUpdateClipReturningId(clipTimestamp, false, rawNumber)
+        }
+        lastAutoMathClipId = newId
+        lastAutoMathClipText = rawNumber
+        dontShowCurrentSuggestion = false
+    }
+
     fun toggleClipPinned(id: Long) {
         clipboardDao?.togglePinned(id)
     }
@@ -196,6 +257,10 @@ class ClipboardHistoryManager(
             return 0
         }
         val snapshots = deleted.map { ClipSnapshot.fromEntry(it) }
+        if (lastAutoMathClipId != null && deleted.any { it.id == lastAutoMathClipId }) {
+            lastAutoMathClipId = null
+            lastAutoMathClipText = null
+        }
         val discarded = deletionController.stageDeletedBatch(snapshots)
         if (discarded.isNotEmpty()) {
             clipboardDao?.deleteDeferredFiles(discarded)
@@ -367,6 +432,8 @@ class ClipboardHistoryManager(
 
     companion object {
         private val TAG = "ClipboardHistoryManager"
+        private const val MATH_CLIP_LABEL = "KeyVN"
+        private const val AUTO_COPY_ECHO_SUPPRESS_MS = 1500L
 
         // Process-wide suppressor so deleted system clips cannot resurrect across IME restarts
         private val deletedClipSuppressor = DeletedClipSuppressor()

@@ -161,8 +161,11 @@ public class LatinIME extends InputMethodService implements
         private static final int MSG_WAIT_FOR_DICTIONARY_LOAD = 8;
         private static final int MSG_DEALLOCATE_MEMORY = 9;
         private static final int MSG_SWITCH_LANGUAGE_AUTOMATICALLY = 10;
+        private static final int MSG_LIVE_MATH_RECALC = 11;
         // Update this when adding new messages
-        private static final int MSG_LAST = MSG_SWITCH_LANGUAGE_AUTOMATICALLY;
+        private static final int MSG_LAST = MSG_LIVE_MATH_RECALC;
+
+        private static final long DELAY_LIVE_MATH_RECALC_MILLIS = 1000L;
 
         private static final int ARG1_NOT_GESTURE_INPUT = 0;
         private static final int ARG1_DISMISS_GESTURE_FLOATING_PREVIEW_TEXT = 1;
@@ -249,6 +252,9 @@ public class LatinIME extends InputMethodService implements
                 case MSG_SWITCH_LANGUAGE_AUTOMATICALLY:
                     latinIme.switchToSubtype((InputMethodSubtype) msg.obj);
                     break;
+                case MSG_LIVE_MATH_RECALC:
+                    latinIme.mInputLogic.performLiveMathRecalc(latinIme.mSettings.getCurrent());
+                    break;
             }
         }
 
@@ -327,6 +333,15 @@ public class LatinIME extends InputMethodService implements
         public void postDeallocateMemory() {
             sendMessageDelayed(obtainMessage(MSG_DEALLOCATE_MEMORY),
                     DELAY_DEALLOCATE_MEMORY_MILLIS);
+        }
+
+        public void postLiveMathRecalc() {
+            removeMessages(MSG_LIVE_MATH_RECALC);
+            sendMessageDelayed(obtainMessage(MSG_LIVE_MATH_RECALC), DELAY_LIVE_MATH_RECALC_MILLIS);
+        }
+
+        public void cancelLiveMathRecalc() {
+            removeMessages(MSG_LIVE_MATH_RECALC);
         }
 
         public void cancelDeallocateMemory() {
@@ -1019,6 +1034,7 @@ public class LatinIME extends InputMethodService implements
 
     void onStartInputViewInternal(EditorInfo editorInfo, boolean restarting) {
         super.onStartInputView(editorInfo, restarting);
+        mHandler.cancelLiveMathRecalc();
 
         setGestureDataGatheringMode(editorInfo, restarting);
 
@@ -1188,6 +1204,7 @@ public class LatinIME extends InputMethodService implements
     public void onWindowHidden() {
         super.onWindowHidden();
         Log.i(TAG, "onWindowHidden");
+        mHandler.cancelLiveMathRecalc();
         closeMainKeyboard();
         clearNavigationBarColor();
     }
@@ -1195,6 +1212,7 @@ public class LatinIME extends InputMethodService implements
     void onFinishInputInternal() {
         super.onFinishInput();
         Log.i(TAG, "onFinishInput");
+        mHandler.cancelLiveMathRecalc();
 
         mDictionaryFacilitator.onFinishInput();
         closeMainKeyboard();
@@ -1203,6 +1221,7 @@ public class LatinIME extends InputMethodService implements
     void onFinishInputViewInternal(final boolean finishingInput) {
         super.onFinishInputView(finishingInput);
         Log.i(TAG, "onFinishInputView");
+        mHandler.cancelLiveMathRecalc();
         if (mTranslateBarView != null) {
             mTranslateBarView.cancelPending();
         }
@@ -1213,6 +1232,7 @@ public class LatinIME extends InputMethodService implements
     private void cleanupInternalStateForFinishInput() {
         // Remove pending messages related to update suggestions
         mHandler.cancelUpdateSuggestionStrip();
+        mHandler.cancelLiveMathRecalc();
         // Should do the following in onFinishInputInternal but until JB MR2 it's not called :(
         mInputLogic.finishInput();
         mKeyboardActionListener.resetMetaState();

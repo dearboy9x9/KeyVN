@@ -36,6 +36,7 @@ import helium314.keyboard.keyboard.emoji.EmojiSearchActivity;
 import helium314.keyboard.keyboard.emoji.RecentEmojis;
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode;
 import helium314.keyboard.latin.CapsMode;
+import helium314.keyboard.latin.ClipboardHistoryManager;
 import helium314.keyboard.latin.InputStyle;
 import helium314.keyboard.latin.common.CoordinateUtils;
 import helium314.keyboard.latin.dictionary.Dictionary;
@@ -90,6 +91,8 @@ import java.util.concurrent.TimeUnit;
 public final class InputLogic {
     private static final String TAG = InputLogic.class.getSimpleName();
     private static final char INLINE_EMOJI_SEARCH_MARKER = ':';
+    private static final int MATH_LIVE_RECALC_LOOKBEHIND = 160;
+    private static final int MATH_LIVE_RECALC_LOOKAHEAD = 160;
     private static final int[] EMPTY_CODE_POINTS = new int[0];
 
     // TODO : Remove this member when we can.
@@ -132,6 +135,7 @@ public final class InputLogic {
     private long mDoubleSpacePeriodCountdownStart;
 
     private boolean mJustRevertedACommit = false;
+    private boolean mJustEvaluatedMathEquals = false;
 
     private long mCursorMoveExpectedUntil = 0L;
 
@@ -182,6 +186,7 @@ public final class InputLogic {
         // editorInfo.initialSelStart is not the actual cursor position, so we try using some heuristics to find the correct position.
         mConnection.tryFixIncorrectCursorPosition();
         cancelDoubleSpacePeriodCountdown();
+        mLatinIME.mHandler.cancelLiveMathRecalc();
         mInputLogicHandler.reset();
         mConnection.requestCursorUpdates(true, true);
         setInlineEmojiSearchAction(false);
@@ -218,6 +223,7 @@ public final class InputLogic {
      * Clean up the input logic after input is finished.
      */
     public void finishInput() {
+        mLatinIME.mHandler.cancelLiveMathRecalc();
         if (mWordComposer.isComposingWord()) {
             mConnection.finishComposingText();
             StatsUtils.onWordCommitUserTyped(mWordComposer.getTypedWord(), mWordComposer.isBatchMode());
@@ -273,6 +279,11 @@ public final class InputLogic {
         mSpaceState = SpaceState.NONE;
         inputTransaction.setDidAffectContents();
         inputTransaction.requireShiftUpdate(InputTransaction.SHIFT_UPDATE_NOW);
+        if (text.indexOf('\n') >= 0 || text.indexOf('\r') >= 0) {
+            handler.cancelLiveMathRecalc();
+        } else {
+            scheduleOrCancelLiveMathRecalc(settingsValues, handler);
+        }
         return inputTransaction;
     }
 
@@ -283,6 +294,7 @@ public final class InputLogic {
      */
     public void applyTranslatedText(@Nullable final String originalText,
             @NonNull final String translatedText, final boolean replaceOriginal) {
+        mLatinIME.mHandler.cancelLiveMathRecalc();
         mConnection.beginBatchEdit();
         if (mWordComposer.isComposingWord()) {
             mConnection.finishComposingText();
@@ -326,6 +338,7 @@ public final class InputLogic {
     public boolean replaceTextBeforeCursorAtomically(@NonNull final String expectedBeforeCursor,
             @NonNull final String replacementText) {
         if (expectedBeforeCursor.isEmpty()) return false;
+        mLatinIME.mHandler.cancelLiveMathRecalc();
         mConnection.beginBatchEdit();
         if (mWordComposer.isComposingWord()) {
             mConnection.finishComposingText();
@@ -465,6 +478,9 @@ public final class InputLogic {
     public boolean onUpdateSelection(int oldSelStart, int oldSelEnd, int newSelStart,
              int newSelEnd, int composingSpanStart, int composingSpanEnd, SettingsValues settingsValues) {
         boolean expectCursorMove = mightBeExpectedCursorMove(); // reset the timer
+        if (newSelStart != newSelEnd) {
+            mLatinIME.mHandler.cancelLiveMathRecalc();
+        }
         if (mConnection.isBelatedExpectedUpdate(oldSelStart, newSelStart, oldSelEnd, newSelEnd, composingSpanStart, composingSpanEnd)) {
             // return whether we expect a user-initiated explicit cursor move (i.e. not as result of other input, but e.g. space swipe)
             // note that arrow keys are not considered, because for them isBelatedExpectedUpdate returns false
@@ -552,6 +568,7 @@ public final class InputLogic {
     public InputTransaction onCodeInput(SettingsValues settingsValues, @NonNull Event event,
             CapsMode keyboardCapsMode, LatinIME.UIHandler handler) {
         mJustRevertedACommit = false;
+        mJustEvaluatedMathEquals = false;
 
         if (GestureDataGatheringKt.useBackgroundGathering && mConnection.hasSelection())
             BackgroundGatheringCache.INSTANCE.onEditSelection(mConnection.getSelectedText(0), mConnection.getTextBeforeCursor(40, 0), mConnection.getTextAfterCursor(40, 0));
@@ -607,10 +624,22 @@ public final class InputLogic {
                 && processedEvent.getKeyCode() != KeyCode.SYMBOL)
             mLastComposedWord.deactivate();
         mConnection.endBatchEdit();
+        final int processedKeyCode = processedEvent.getKeyCode();
+        final int processedCodePoint = processedEvent.getCodePoint();
+        if (mJustEvaluatedMathEquals
+                || processedCodePoint == Constants.CODE_ENTER
+                || processedKeyCode == KeyCode.SHIFT_ENTER
+                || processedKeyCode == KeyCode.ACTION_NEXT
+                || processedKeyCode == KeyCode.ACTION_PREVIOUS) {
+            handler.cancelLiveMathRecalc();
+        } else if (inputTransaction.didAffectContents()) {
+            scheduleOrCancelLiveMathRecalc(settingsValues, handler);
+        }
         return inputTransaction;
     }
 
     public void onStartBatchInput(SettingsValues settingsValues, KeyboardSwitcher keyboardSwitcher, LatinIME.UIHandler handler) {
+        handler.cancelLiveMathRecalc();
         mInputLogicHandler.onStartBatchInput();
         handler.showGesturePreviewAndSetSuggestions(SuggestedWords.getEmptyBatchInstance(), false);
         handler.cancelUpdateSuggestionStrip();
@@ -1331,7 +1360,7 @@ public final class InputLogic {
             enterInlineEmojiSearchIfNeeded(codePoint, settingsValues);
 
             final CharSequence textBeforeEquals =
-                    (codePoint == '=' && settingsValues.mMathEvalEnabled && !settingsValues.mInputAttributes.mIsPasswordField)
+                    (codePoint == '=' && isMathEvalAllowed(settingsValues))
                             ? mConnection.getTextBeforeCursor(50, 0)
                             : null;
 
@@ -1346,9 +1375,12 @@ public final class InputLogic {
             }
 
             if (textBeforeEquals != null) {
-                final String mathResult = MathEvaluator.evaluateFromTextBeforeEquals(textBeforeEquals);
-                if (mathResult != null && !mathResult.isEmpty()) {
-                    mConnection.commitText(mathResult, 1);
+                final MathEvaluator.EvalResult mathResult = MathEvaluator.evaluateResultFromTextBeforeEquals(textBeforeEquals);
+                if (mathResult != null && !mathResult.getFormatted().isEmpty()) {
+                    mConnection.commitText(mathResult.getFormatted(), 1);
+                    copyMathResultToClipboard(mathResult.getRawNumber(), false);
+                    mJustEvaluatedMathEquals = true;
+                    handler.cancelLiveMathRecalc();
                 }
             }
         }
@@ -2238,7 +2270,98 @@ public final class InputLogic {
      * @param actionId the action to perform
      */
     private void performEditorAction(final int actionId) {
+        mLatinIME.mHandler.cancelLiveMathRecalc();
         mConnection.performEditorAction(actionId);
+    }
+
+    private static boolean isMathEvalAllowed(@Nullable final SettingsValues settingsValues) {
+        if (settingsValues == null || !settingsValues.mMathEvalEnabled) {
+            return false;
+        }
+        if (settingsValues.mInputAttributes == null) {
+            return true;
+        }
+        if (settingsValues.mInputAttributes.mIsPasswordField) {
+            return false;
+        }
+        final int inputType = settingsValues.mInputAttributes.mInputType;
+        return !InputTypeUtils.isAnyPasswordInputType(inputType)
+                && !InputTypeUtils.isUriOrEmailType(inputType);
+    }
+
+    private void copyMathResultToClipboard(@NonNull final String rawNumber, final boolean replaceLastAutoCopy) {
+        if (rawNumber.isEmpty()) return;
+        final ClipboardHistoryManager clipboardHistoryManager = mLatinIME.getClipboardHistoryManager();
+        if (clipboardHistoryManager != null) {
+            clipboardHistoryManager.copyMathResult(rawNumber, replaceLastAutoCopy);
+        }
+    }
+
+    private void scheduleOrCancelLiveMathRecalc(
+            @Nullable final SettingsValues settingsValues,
+            @NonNull final LatinIME.UIHandler handler) {
+        handler.cancelLiveMathRecalc();
+        if (!isMathEvalAllowed(settingsValues)) {
+            return;
+        }
+        if (!mConnection.isConnected() || mConnection.hasSelection()) {
+            return;
+        }
+        final CharSequence after = mConnection.getTextAfterCursor(MATH_LIVE_RECALC_LOOKAHEAD, 0);
+        if (MathEvaluator.hasEqualsOnCurrentLineAfterCursor(after)) {
+            handler.postLiveMathRecalc();
+        }
+    }
+
+    public void performLiveMathRecalc(@Nullable final SettingsValues settingsValues) {
+        if (!isMathEvalAllowed(settingsValues)) {
+            return;
+        }
+        if (!mLatinIME.isInputViewShown() || !mConnection.isConnected() || mConnection.hasSelection()) {
+            return;
+        }
+        final CharSequence selectedText = mConnection.getSelectedText(0);
+        if (!TextUtils.isEmpty(selectedText)) {
+            return;
+        }
+        final CharSequence textBefore = mConnection.getTextBeforeCursor(MATH_LIVE_RECALC_LOOKBEHIND, 0);
+        final CharSequence textAfter = mConnection.getTextAfterCursor(MATH_LIVE_RECALC_LOOKAHEAD, 0);
+        if (textAfter == null || textAfter.length() == 0) {
+            return;
+        }
+        final MathEvaluator.RecalcPlan plan = MathEvaluator.recalculateLine(textBefore, textAfter);
+        if (plan == null) {
+            return;
+        }
+        final String afterStr = textAfter.toString();
+        final int replaceStart = plan.getReplaceStartInAfter();
+        final int replaceEnd = replaceStart + plan.getOldTail().length();
+        if (replaceStart < 0 || replaceEnd > afterStr.length()) {
+            return;
+        }
+        final String prefixAfter = afterStr.substring(0, replaceStart);
+        final String expectedDelete = prefixAfter + plan.getOldTail();
+        if (!afterStr.startsWith(expectedDelete)) {
+            return;
+        }
+        final String replacement = prefixAfter + plan.getNewTail();
+        boolean updated = false;
+        mConnection.beginBatchEdit();
+        try {
+            mConnection.finishComposingText();
+            if (mWordComposer.isComposingWord()) {
+                resetComposingState(false /* alsoResetLastComposedWord */);
+            }
+            final CharSequence liveAfter = mConnection.getTextAfterCursor(expectedDelete.length(), 0);
+            if (liveAfter != null && liveAfter.toString().equals(expectedDelete)) {
+                updated = mConnection.replaceTextAfterCursorKeepingPosition(expectedDelete.length(), replacement);
+            }
+        } finally {
+            mConnection.endBatchEdit();
+        }
+        if (updated) {
+            copyMathResultToClipboard(plan.getFinalRawResult(), true);
+        }
     }
 
     /**

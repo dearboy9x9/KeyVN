@@ -14,6 +14,19 @@ import kotlin.math.abs
  * All operations are wrapped in try-catch so keyboard input can never crash.
  */
 object MathEvaluator {
+    data class EvalResult(
+        val formatted: String,
+        val rawNumber: String
+    )
+
+    data class RecalcPlan(
+        val replaceStartInAfter: Int,
+        val oldTail: String,
+        val newTail: String,
+        val finalFormattedResult: String,
+        val finalRawResult: String
+    )
+
     private const val MAX_LOOKBACK_CHARS = 50
     private const val MAX_MAGNITUDE = 1e15
 
@@ -30,6 +43,15 @@ object MathEvaluator {
     private val TRAILING_EXPRESSION_REGEX = Regex(
         """(?<![\p{L}\d_.])(?<!\d,)($ATOM_PATTERN(?:$BINARY_OP_PATTERN$ATOM_PATTERN)*)$"""
     )
+
+    // Matches a chained continuation after an evaluated result, e.g. "+50" or "-10%" or "x2".
+    private val CHAIN_CONTINUATION_REGEX = Regex(
+        """^$BINARY_OP_PATTERN$ATOM_PATTERN(?:$BINARY_OP_PATTERN$ATOM_PATTERN)*\s*$"""
+    )
+
+    // Matches an existing numeric result right after '=' (supports optional '-' and '.' / ',' separators,
+    // without capturing trailing sentence punctuation like '.' or ',' followed by space/EOL).
+    private val OLD_RESULT_REGEX = Regex("""-?\d+(?:[.,]\d+)*""")
 
     // Detects at least one infix operator, '%', or Vietnamese unit suffix ('k' / 'tr')
     // so plain numbers like "123=" or "-5=" or words like "a=" are never evaluated.
@@ -49,27 +71,66 @@ object MathEvaluator {
     private val WHITESPACE_REGEX = Regex("""\s+""")
 
     /**
+     * Converts a formatted Vietnamese number string (e.g. "600.000", "-1.250.000", "3.561,99")
+     * into a plain copy-friendly number string without thousands separators ("600000", "-1250000", "3561.99").
+     */
+    @JvmStatic
+    fun toRawNumber(formatted: String): String =
+        formatted.trim().replace(".", "").replace(',', '.')
+
+    /**
+     * Fast check used on keystrokes to decide whether to schedule a debounced live recalculation.
+     * Returns true only when there is an '=' on the current line after the cursor.
+     */
+    @JvmStatic
+    fun hasEqualsOnCurrentLineAfterCursor(textAfterCursor: CharSequence?): Boolean {
+        if (textAfterCursor.isNullOrEmpty()) return false
+        for (i in 0 until textAfterCursor.length) {
+            val ch = textAfterCursor[i]
+            if (ch == '\n' || ch == '\r') return false
+            if (ch == '=') return true
+        }
+        return false
+    }
+
+    /**
      * Extracts and evaluates a math expression immediately preceding '=' from [textBeforeCursor].
      * Returns the formatted result string (e.g. "600.000", "3,33"), or null if no valid
      * expression was found or evaluation failed.
      */
     @JvmStatic
-    fun evaluateFromTextBeforeEquals(textBeforeCursor: CharSequence?): String? {
+    fun evaluateFromTextBeforeEquals(textBeforeCursor: CharSequence?): String? =
+        evaluateResultFromTextBeforeEquals(textBeforeCursor)?.formatted
+
+    /**
+     * Extracts and evaluates a math expression immediately preceding '=' from [textBeforeCursor],
+     * returning both the formatted display string and the plain copy-friendly number string.
+     */
+    @JvmStatic
+    fun evaluateResultFromTextBeforeEquals(textBeforeCursor: CharSequence?): EvalResult? {
         return try {
             if (textBeforeCursor.isNullOrBlank()) return null
-            val snippet = textBeforeCursor.toString()
+            val rawLine = textBeforeCursor.toString()
                 .let { if (it.length > MAX_LOOKBACK_CHARS) it.substring(it.length - MAX_LOOKBACK_CHARS) else it }
                 .substringAfterLast('\n')
                 .substringAfterLast('\r')
+                .trimEnd()
+            if (rawLine.isEmpty()) return null
+            if (looksLikeUrlOrQueryToken(rawLine, rawLine.length)) return null
+
+            val snippet = rawLine
                 .substringAfterLast('=')
                 .trimEnd()
             if (snippet.isEmpty()) return null
 
             val match = TRAILING_EXPRESSION_REGEX.find(snippet) ?: return null
+            if (match.range.first > 0 && !isValidExpressionPredecessor(snippet[match.range.first - 1])) {
+                return null
+            }
             val rawExpr = match.groupValues[1].trim()
             if (rawExpr.isEmpty()) return null
 
-            evaluateExpression(rawExpr)
+            evaluateExpressionResult(rawExpr)
         } catch (_: Throwable) {
             null
         }
@@ -80,7 +141,15 @@ object MathEvaluator {
      * or null if invalid or not a calculation.
      */
     @JvmStatic
-    fun evaluateExpression(rawExpression: String): String? {
+    fun evaluateExpression(rawExpression: String): String? =
+        evaluateExpressionResult(rawExpression)?.formatted
+
+    /**
+     * Evaluates a standalone math expression string and returns both formatted and plain number strings,
+     * or null if invalid or not a calculation.
+     */
+    @JvmStatic
+    fun evaluateExpressionResult(rawExpression: String): EvalResult? {
         return try {
             val trimmed = rawExpression.trim()
             if (trimmed.isEmpty()) return null
@@ -91,10 +160,149 @@ object MathEvaluator {
             if (value.isNaN() || value.isInfinite() || abs(value) >= MAX_MAGNITUDE) {
                 return null
             }
-            formatResult(value)
+            formatEvalResult(value)
         } catch (_: Throwable) {
             null
         }
+    }
+
+    /**
+     * Re-evaluates a formula on the current line when the cursor is positioned inside the expression
+     * before '='. Supports chained equations on the same line (e.g. "100+300=300+50=350" ->
+     * replaces "300+50=350" with "400+50=450").
+     *
+     * Returns null when the cursor is not editing a valid math expression before '=', when the
+     * expression is incomplete/invalid, when the context looks like a URL/query/variable assignment,
+     * or when the recalculated result matches the existing text.
+     */
+    @JvmStatic
+    fun recalculateLine(textBeforeCursor: CharSequence?, textAfterCursor: CharSequence?): RecalcPlan? {
+        return try {
+            if (textAfterCursor.isNullOrEmpty()) return null
+            val lineBefore = textBeforeCursor?.toString()
+                ?.substringAfterLast('\n')
+                ?.substringAfterLast('\r')
+                ?: ""
+            val lineAfter = textAfterCursor.toString()
+                .substringBefore('\n')
+                .substringBefore('\r')
+
+            val equalsInAfter = lineAfter.indexOf('=')
+            if (equalsInAfter < 0) return null
+
+            val line = lineBefore + lineAfter
+            val cursorInLine = lineBefore.length
+            val firstEqualsIdx = cursorInLine + equalsInAfter
+
+            if (looksLikeUrlOrQueryToken(line, firstEqualsIdx)) return null
+
+            val prevEqualsIdx = line.lastIndexOf('=', firstEqualsIdx - 1)
+            val lhsSegmentStart = if (prevEqualsIdx >= 0) prevEqualsIdx + 1 else 0
+            val lhsSegment = line.substring(lhsSegmentStart, firstEqualsIdx)
+            val lhsTrimmedEnd = lhsSegment.trimEnd()
+            if (lhsTrimmedEnd.isEmpty()) return null
+
+            val match = TRAILING_EXPRESSION_REGEX.find(lhsTrimmedEnd) ?: return null
+            val exprStartInSegment = match.range.first
+            if (exprStartInSegment > 0 && !isValidExpressionPredecessor(lhsTrimmedEnd[exprStartInSegment - 1])) {
+                return null
+            }
+
+            val exprStartInLine = lhsSegmentStart + exprStartInSegment
+            if (cursorInLine < exprStartInLine || cursorInLine > firstEqualsIdx) {
+                return null
+            }
+
+            val rawExpr = match.groupValues[1].trim()
+            if (rawExpr.isEmpty()) return null
+
+            val firstResult = evaluateExpressionResult(rawExpr) ?: return null
+
+            var pos = firstEqualsIdx + 1
+            while (pos < line.length && (line[pos] == ' ' || line[pos] == '\t')) {
+                pos++
+            }
+            if (pos >= line.length) return null
+            val firstOldMatch = OLD_RESULT_REGEX.matchAt(line, pos) ?: return null
+            val firstOldEnd = firstOldMatch.range.last + 1
+            if (hasDisallowedResultSuffix(line, firstOldEnd)) return null
+
+            val tailStartInLine = pos
+            var tailEndInLine = firstOldEnd
+            val newTailBuilder = StringBuilder(firstResult.formatted)
+            var currentResult = firstResult
+            var chainCursor = firstOldEnd
+
+            while (chainCursor < line.length) {
+                val nextEqualsIdx = line.indexOf('=', chainCursor)
+                if (nextEqualsIdx < 0) break
+
+                val between = line.substring(chainCursor, nextEqualsIdx)
+                if (!CHAIN_CONTINUATION_REGEX.matches(between)) break
+
+                var nextValStart = nextEqualsIdx + 1
+                while (nextValStart < line.length && (line[nextValStart] == ' ' || line[nextValStart] == '\t')) {
+                    nextValStart++
+                }
+                if (nextValStart >= line.length) break
+                val nextOldMatch = OLD_RESULT_REGEX.matchAt(line, nextValStart) ?: break
+                val nextOldEnd = nextOldMatch.range.last + 1
+                if (hasDisallowedResultSuffix(line, nextOldEnd)) break
+
+                val chainedExpr = currentResult.formatted + between.trimEnd()
+                val nextResult = evaluateExpressionResult(chainedExpr) ?: break
+
+                newTailBuilder.append(line, chainCursor, nextValStart)
+                newTailBuilder.append(nextResult.formatted)
+                tailEndInLine = nextOldEnd
+                currentResult = nextResult
+                chainCursor = nextOldEnd
+            }
+
+            val oldTail = line.substring(tailStartInLine, tailEndInLine)
+            val newTail = newTailBuilder.toString()
+            if (oldTail == newTail) return null
+
+            RecalcPlan(
+                replaceStartInAfter = tailStartInLine - cursorInLine,
+                oldTail = oldTail,
+                newTail = newTail,
+                finalFormattedResult = currentResult.formatted,
+                finalRawResult = currentResult.rawNumber
+            )
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun isValidExpressionPredecessor(ch: Char): Boolean =
+        ch.isWhitespace() || ch in ":;,\"'«[{"
+
+    private fun hasDisallowedResultSuffix(line: String, endIdx: Int): Boolean {
+        if (endIdx >= line.length) return false
+        val ch = line[endIdx]
+        if (ch == '%' || ch == 'k' || ch == 'K') return true
+        if (line.startsWith("tr", endIdx, ignoreCase = true)) return true
+        return false
+    }
+
+    private fun looksLikeUrlOrQueryToken(line: String, anchorIdx: Int): Boolean {
+        if (line.isEmpty()) return false
+        val clamped = anchorIdx.coerceIn(0, line.length)
+        var tokenStart = clamped
+        while (tokenStart > 0 && !line[tokenStart - 1].isWhitespace()) {
+            tokenStart--
+        }
+        var tokenEnd = clamped
+        while (tokenEnd < line.length && !line[tokenEnd].isWhitespace()) {
+            tokenEnd++
+        }
+        val token = line.substring(tokenStart, tokenEnd)
+        return token.contains("://")
+            || token.contains('?')
+            || token.contains('&')
+            || token.contains('@')
+            || token.startsWith("www.", ignoreCase = true)
     }
 
     private fun normalizeExpression(raw: String): String? {
@@ -170,7 +378,7 @@ object MathEvaluator {
         return STANDALONE_PERCENT_REGEX.replace(current, "($1/100.0)")
     }
 
-    private fun formatResult(value: Double): String {
+    private fun formatEvalResult(value: Double): EvalResult {
         val rounded = BigDecimal.valueOf(value)
             .setScale(2, RoundingMode.HALF_UP)
             .stripTrailingZeros()
@@ -183,6 +391,9 @@ object MathEvaluator {
         val formatter = DecimalFormat("#,##0.##", symbols).apply {
             isGroupingUsed = true
         }
-        return formatter.format(cleanValue)
+        return EvalResult(
+            formatted = formatter.format(cleanValue),
+            rawNumber = cleanValue.toPlainString()
+        )
     }
 }
