@@ -54,4 +54,91 @@
     <string name="keypress_sound_profile_title">Keypress sound style</string>
     <string name="keypress_sound_profile_leobog_hi8se">Leobog HI8SE</string>
     <string name="keypress_sound_profile_unified_standard">Soft unified (system standard)</string>
+
+    <!-- KeyVN Consumer Settings & Live Preview -->
+    <string name="keyvn_slogan">Minimalist Vietnamese &amp; AI Keyboard</string>
+    <string name="settings_group_vietnamese_ai">Vietnamese Typing &amp; AI</string>
+    <string name="settings_group_appearance_sound">Appearance &amp; Sound</string>
+    <string name="settings_group_clipboard_dictionary">Clipboard &amp; Personal Dictionary</string>
+    <string name="settings_group_backup_restore">Backup &amp; Restore</string>
+    <string name="settings_group_info_updates">Info &amp; Updates</string>
+    <string name="settings_group_advanced">Advanced</string>
+
+    <string name="settings_item_telex_title">Telex &amp; Spelling Correction</string>
+    <string name="settings_item_telex_summary_fallback">Free tone marking, slip fix &amp; languages</string>
+    <string name="settings_item_ai_gemini_title">Gemini AI (API Key &amp; Proofread)</string>
+    <string name="settings_item_ai_gemini_configured">API Key configured • Deep AI &amp; offline mode</string>
+    <string name="settings_item_ai_gemini_offline">No API Key • Offline quick-fix active</string>
+    <string name="settings_item_translate_title">6-Way Instant Translate</string>
+    <string name="settings_item_translate_summary">VI ⇄ EN ⇄ ZH on toolbar • Customize toolbar tools</string>
+    <string name="settings_item_theme_title">Light / Dark &amp; Theme</string>
+    <string name="settings_item_theme_summary_auto">Auto Light/Dark • %1$s / %2$s</string>
+    <string name="settings_item_theme_summary_fixed">Fixed theme • %1$s</string>
+    <string name="settings_item_live_preview_title">Visual Keyboard Sizing</string>
+    <string name="settings_item_live_preview_summary">Height %1$d%% · Bottom %2$d%% · Live Preview</string>
+    <string name="settings_item_sound_haptics_title">Mechanical Sound &amp; Haptics</string>
+    <string name="settings_item_sound_haptics_summary">%1$s · Vibration: %2$s</string>
+    <string name="settings_state_on">On</string>
+    <string name="settings_state_off">Off</string>
+    <string name="settings_item_clipboard_title">Auto-clean &amp; Clipboard History</string>
+    <string name="settings_item_clipboard_summary_minutes">Auto-clean after %1$d min</string>
+    <string name="settings_item_clipboard_summary_unlimited">Enabled • No time limit</string>
+    <string name="settings_item_clipboard_summary_off">Clipboard history is off</string>
+    <string name="settings_item_shortcuts_learned_title">Shortcuts &amp; Learned Words</string>
+    <string name="settings_item_shortcuts_learned_summary">Personal dictionary, text shortcuts &amp; typing memory</string>
+    <string name="settings_item_backup_summary">Export or import settings, dictionary &amp; learned typos (excludes API Key)</string>
+    <string name="settings_item_advanced_title">Advanced Settings</string>
+    <string name="settings_item_advanced_summary">Secondary layouts, system dictionaries, gestures, fine controls &amp; logs</string>
+
+    <!-- Sub-screen headings & links -->
+    <string name="settings_screen_vietnamese_typing">Telex &amp; Spelling</string>
+    <string name="settings_screen_sound_haptics">Sound &amp; Haptics</string>
+    <string name="settings_screen_clipboard_dictionary">Clipboard &amp; Dictionary</string>
+    <string name="settings_category_sound">Keypress Sound</string>
+    <string name="settings_category_haptics">Vibration &amp; Feedback</string>
+    <string name="settings_category_personal_words">Personal Dictionary &amp; Learning</string>
+    <string name="settings_category_advanced_modules">Advanced Modules</string>
+    <string name="settings_link_languages_title">Languages &amp; Keyboard Layouts</string>
+    <string name="settings_link_text_correction_title">Full Text Correction Options</string>
+    <string name="settings_link_more_preferences_title">More Input Preferences</string>
+    <string name="settings_link_live_preview_cta">Open Live Keyboard Preview</string>
+
+    <!-- About & Legal -->
+    <string name="about_version_badge">Version %1$s</string>
+    <string name="about_github_subtitle">github.com/dearboy9x9/KeyVN</string>
+    <string name="privacy_policy_title">Privacy Policy</string>
+    <string name="privacy_policy_summary">100% local typing • No telemetry or tracking</string>
+    <string name="privacy_policy_body">KeyVN respects your privacy:\n\n• Everything you type stays strictly on your device. KeyVN has no analytics, no ads, and no cloud telemetry.\n• Offline Telex, 5-tier slip correction, quick math (=), and personal dictionary run 100% locally.\n• Gemini AI Proofread is completely optional. If you enter your own Gemini API Key, it is stored locally, excluded from backups, and text is only sent to Google Gemini when you explicitly tap the AI Proofread action.\n• Instant Translate only sends the text you enter inside the translate bar.</string>
+    <string name="license_credits_title">License &amp; Credits</string>
+    <string name="license_credits_summary">GNU GPL v3.0 • HeliBoard · OpenBoard · AOSP · VietTelex</string>
+    <string name="license_credits_body">KeyVN is free and open-source software released under the GNU General Public License v3.0 (GPL-3.0).\n\nSource code:\nhttps://github.com/dearboy9x9/KeyVN\n\nCredits &amp; Upstream Foundations:\n• HeliBoard (Helium314) — modern open-source keyboard framework\n• OpenBoard &amp; AOSP LatinIME — Android keyboard foundation\n• VietTelex — Vietnamese Telex composition &amp; lexicon</string>
+    <string name="license_view_full">View GPL v3.0</string>
+    <string name="about_developer_unlock_countdown">Tap %1$d more time(s) to unlock diagnostic log</string>
+    <string name="about_developer_unlocked">Diagnostic log &amp; debug options unlocked</string>
+    <string name="about_diagnostic_section">Diagnostics</string>
+
+    <!-- Live Preview Tuning Screen -->
+    <string name="live_preview_title">Keyboard Size &amp; Layout</string>
+    <string name="live_preview_badge">Live Preview</string>
+    <string name="live_preview_tab_qwerty">QWERTY</string>
+    <string name="live_preview_tab_symbols">123</string>
+    <string name="live_preview_tab_light">Light</string>
+    <string name="live_preview_tab_dark">Dark</string>
+    <string name="live_preview_chat_hint">Preview scales live from the bottom edge</string>
+    <string name="live_preview_bottom_inset_label">Bottom inset: %1$d dp</string>
+    <string name="live_preview_height_title">Keyboard height</string>
+    <string name="live_preview_bottom_padding_title">Bottom padding</string>
+    <string name="live_preview_key_gap_title">Key spacing</string>
+    <string name="live_preview_font_scale_title">Key label size</string>
+    <string name="live_preview_key_shape_title">Key corners &amp; style</string>
+    <string name="live_preview_shape_default">Classic</string>
+    <string name="live_preview_shape_rounded">Rounded</string>
+    <string name="live_preview_shape_flat">Borderless</string>
+    <string name="live_preview_metric_pct_dp">%1$d%% · ~%2$d dp</string>
+    <string name="live_preview_metric_pct">%1$d%%</string>
+    <string name="live_preview_reset">Reset default</string>
+    <string name="live_preview_cancel">Cancel</string>
+    <string name="live_preview_save">Save</string>
+    <string name="live_preview_saved_toast">Keyboard size settings saved</string>
+    <string name="live_preview_space_label">KeyVN</string>
 </resources>

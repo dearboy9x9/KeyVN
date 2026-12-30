@@ -20,19 +20,23 @@ import helium314.keyboard.settings.screens.AboutScreen
 import helium314.keyboard.settings.screens.AdvancedSettingsScreen
 import helium314.keyboard.settings.screens.AiProofreadScreen
 import helium314.keyboard.settings.screens.AppearanceScreen
+import helium314.keyboard.settings.screens.ClipboardAndDictionaryScreen
 import helium314.keyboard.settings.screens.ColorsScreen
 import helium314.keyboard.settings.screens.DebugScreen
 import helium314.keyboard.settings.screens.DictionaryScreen
 import helium314.keyboard.settings.screens.GestureTypingScreen
+import helium314.keyboard.settings.screens.KeyboardLivePreviewScreen
 import helium314.keyboard.settings.screens.LanguageScreen
 import helium314.keyboard.settings.screens.MainSettingsScreen
 import helium314.keyboard.settings.screens.PersonalDictionariesScreen
 import helium314.keyboard.settings.screens.PersonalDictionaryScreen
 import helium314.keyboard.settings.screens.PreferencesScreen
 import helium314.keyboard.settings.screens.SecondaryLayoutScreen
+import helium314.keyboard.settings.screens.SoundAndHapticsScreen
 import helium314.keyboard.settings.screens.SubtypeScreen
 import helium314.keyboard.settings.screens.TextCorrectionScreen
 import helium314.keyboard.settings.screens.ToolbarScreen
+import helium314.keyboard.settings.screens.VietnameseTypingScreen
 import helium314.keyboard.settings.screens.gesturedata.GestureDataScreen
 import helium314.keyboard.settings.screens.gesturedata.ReviewScreen
 import kotlinx.coroutines.CoroutineScope
@@ -50,7 +54,6 @@ fun SettingsNavHost(
     val dir = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
     val target = SettingsDestination.navTarget.collectAsState()
 
-    // duration does not change when system setting changes, but that's rare enough to not care
     val duration = (250 * getTransitionAnimationScale(LocalContext.current)).toInt()
     val animation = tween<IntOffset>(durationMillis = duration)
 
@@ -70,17 +73,37 @@ fun SettingsNavHost(
             MainSettingsScreen(
                 onClickAbout = { navController.navigate(SettingsDestination.About) },
                 onClickAiProofread = { navController.navigate(SettingsDestination.AiProofread) },
-                onClickTextCorrection = { navController.navigate(SettingsDestination.TextCorrection) },
-                onClickPreferences = { navController.navigate(SettingsDestination.Preferences) },
+                onClickVietnameseTyping = { navController.navigate(SettingsDestination.VietnameseTyping) },
+                onClickSoundAndHaptics = { navController.navigate(SettingsDestination.SoundAndHaptics) },
                 onClickToolbar = { navController.navigate(SettingsDestination.Toolbar) },
-                onClickGestureTyping = { navController.navigate(SettingsDestination.GestureTyping) },
-                onClickDataGathering = { navController.navigate(SettingsDestination.DataGathering) },
+                onClickClipboardAndDictionary = { navController.navigate(SettingsDestination.ClipboardAndDictionary) },
+                onClickPersonalDictionaries = { navController.navigate(SettingsDestination.PersonalDictionaries) },
+                onClickLivePreview = { navController.navigate(SettingsDestination.KeyboardLivePreview) },
                 onClickAdvanced = { navController.navigate(SettingsDestination.Advanced) },
                 onClickAppearance = { navController.navigate(SettingsDestination.Appearance) },
-                onClickLanguage = { navController.navigate(SettingsDestination.Languages) },
-                onClickLayouts = { navController.navigate(SettingsDestination.Layouts) },
-                onClickDictionaries = { navController.navigate(SettingsDestination.Dictionaries) },
                 onClickBack = ::goBack,
+            )
+        }
+        composable(SettingsDestination.KeyboardLivePreview) {
+            KeyboardLivePreviewScreen(onClickBack = ::goBack)
+        }
+        composable(SettingsDestination.VietnameseTyping) {
+            VietnameseTypingScreen(
+                onClickBack = ::goBack,
+                onClickLanguages = { navController.navigate(SettingsDestination.Languages) },
+                onClickTextCorrection = { navController.navigate(SettingsDestination.TextCorrection) },
+            )
+        }
+        composable(SettingsDestination.SoundAndHaptics) {
+            SoundAndHapticsScreen(
+                onClickBack = ::goBack,
+                onClickMorePreferences = { navController.navigate(SettingsDestination.Preferences) },
+            )
+        }
+        composable(SettingsDestination.ClipboardAndDictionary) {
+            ClipboardAndDictionaryScreen(
+                onClickBack = ::goBack,
+                onClickPersonalDictionaries = { navController.navigate(SettingsDestination.PersonalDictionaries) },
             )
         }
         composable(SettingsDestination.About) {
@@ -145,20 +168,24 @@ fun SettingsNavHost(
             SubtypeScreen(initialSubtype = it.arguments?.getString("subtype")!!.toSettingsSubtype(), onClickBack = ::goBack)
         }
     }
-    if (target.value != SettingsDestination.Settings/* && target.value != navController.currentBackStackEntry?.destination?.route*/)
+    if (target.value != SettingsDestination.Settings)
         navController.navigate(route = target.value)
 }
 
 object SettingsDestination {
     const val Settings = "settings"
+    const val KeyboardLivePreview = "keyboard_live_preview"
+    const val VietnameseTyping = "vietnamese_typing"
+    const val SoundAndHaptics = "sound_and_haptics"
+    const val ClipboardAndDictionary = "clipboard_and_dictionary"
     const val About = "about"
     const val AiProofread = "ai_proofread"
     const val TextCorrection = "text_correction"
     const val Preferences = "preferences"
     const val Toolbar = "toolbar"
     const val GestureTyping = "gesture_typing"
-    const val DataGathering = "data_gathering" // remove when data gathering phase is done (end of 2026 latest)
-    const val DataReview = "data_review" // remove when data gathering phase is done (end of 2026 latest)
+    const val DataGathering = "data_gathering"
+    const val DataReview = "data_review"
     const val Advanced = "advanced"
     const val Debug = "debug"
     const val Appearance = "appearance"
@@ -175,7 +202,6 @@ object SettingsDestination {
     private val navScope = CoroutineScope(Dispatchers.Default)
     fun navigateTo(target: String) {
         if (navTarget.value == target) {
-            // triggers recompose twice, but that's ok as it's a rare event
             navTarget.value = Settings
             navScope.launch { delay(10); navTarget.value = target }
         } else

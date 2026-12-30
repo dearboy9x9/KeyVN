@@ -30,6 +30,8 @@ import helium314.keyboard.settings.Setting
 import helium314.keyboard.settings.preferences.Preference
 import helium314.keyboard.settings.SearchSettingsScreen
 import helium314.keyboard.settings.SettingsActivity
+import helium314.keyboard.settings.SettingsDestination
+import helium314.keyboard.latin.utils.NextScreenIcon
 import helium314.keyboard.settings.preferences.SliderPreference
 import helium314.keyboard.settings.preferences.SwitchPreference
 import helium314.keyboard.latin.utils.Theme
@@ -57,6 +59,7 @@ fun AppearanceScreen(
         Log.v("irrelevant", "stupid way to trigger recomposition on preference change")
     val dayNightMode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && prefs.getBoolean(Settings.PREF_THEME_DAY_NIGHT, Defaults.PREF_THEME_DAY_NIGHT)
     val items = listOf(
+        SettingsWithoutKey.KEYBOARD_LIVE_PREVIEW,
         R.string.settings_screen_theme,
         Settings.PREF_THEME_STYLE,
         Settings.PREF_ICON_STYLE,
@@ -103,6 +106,19 @@ fun AppearanceScreen(
 }
 
 fun createAppearanceSettings(context: Context) = listOf(
+    Setting(
+        context,
+        SettingsWithoutKey.KEYBOARD_LIVE_PREVIEW,
+        R.string.settings_item_live_preview_title,
+        R.string.settings_link_live_preview_cta,
+    ) { setting ->
+        Preference(
+            name = setting.title,
+            description = setting.description,
+            icon = R.drawable.ic_settings_layout,
+            onClick = { SettingsDestination.navigateTo(SettingsDestination.KeyboardLivePreview) },
+        ) { NextScreenIcon() }
+    },
     Setting(context, Settings.PREF_THEME_STYLE, R.string.theme_style) { setting ->
         val ctx = LocalContext.current
         val prefs = ctx.prefs()

@@ -72,13 +72,9 @@ private fun createSettings(context: Context) = createAboutSettings(context) + cr
 
 object SettingsWithoutKey {
     const val EDIT_PERSONAL_DICTIONARY = "edit_personal_dictionary"
-    const val APP = "app"
-    const val VERSION = "version"
+    const val PRIVACY_POLICY = "privacy_policy"
     const val LICENSE = "license"
-    const val HIDDEN_FEATURES = "hidden_features"
     const val GITHUB = "github"
-    const val GITHUB_WIKI = "github_wiki"
-    const val COMMUNITY_LINKS = "community_links"
     const val SAVE_LOG = "save_log"
     const val BACKUP_RESTORE = "backup_restore"
     const val DEBUG_SETTINGS = "screen_debug"
@@ -89,4 +85,10 @@ object SettingsWithoutKey {
     const val CUSTOM_EMOJI_FONT = "custom_emoji_font"
     const val AI_PROOFREAD_TEST_CONNECTION = "ai_proofread_test_connection"
     const val CHECK_FOR_UPDATES = "check_for_updates"
+    const val KEYBOARD_LIVE_PREVIEW = "keyboard_live_preview"
+    const val ADVANCED_LAYOUTS = "advanced_layouts"
+    const val ADVANCED_DICTIONARIES = "advanced_dictionaries"
+    const val ADVANCED_PREFERENCES = "advanced_preferences"
+    const val ADVANCED_CORRECTION = "advanced_correction"
+    const val ADVANCED_GESTURE = "advanced_gesture"
 }

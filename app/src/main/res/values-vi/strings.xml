@@ -111,7 +111,7 @@
     <string name="spell_checker_service_name">Kiểm tra lỗi chính tả</string>
     <string name="prefs_always_show_suggestions">Luôn hiển thị gợi ý</string>
     <string name="dictionary_link_text">ở đây</string>
-    <string name="ime_settings">Cài đặt</string>
+    <string name="ime_settings">Cài đặt KeyVN</string>
     <string name="android_spell_checker_settings">Cài đặt trình kiểm tra lỗi chính tả</string>
     <string name="select_word" tools:keep="@string/select_word">Chọn từ</string>
     <string name="one_handed" tools:keep="@string/one_handed">Chế độ một tay</string>
@@ -129,7 +129,7 @@
     <string name="disable_personalized_dicts_message">Cảnh báo: Vô hiệu hoá mục này sẽ xoá dữ liệu đã lưu</string>
     <string name="settings_category_experimental">Thử nghiệm</string>
     <string name="suggest_clipboard_content">Gợi ý nội dung đã sao chép</string>
-    <string name="backup_restore_title">Lưu trữ và khôi phục</string>
+    <string name="backup_restore_title">Sao lưu &amp; Khôi phục</string>
     <string name="button_restore">Khôi phục</string>
     <string name="secondary_locale">Nhập đa ngôn ngữ</string>
     <string name="url_detection_title">Phát hiện ra đường dẫn URL</string>
@@ -149,8 +149,12 @@
     <string name="theme_name_chocolate" tools:keep="@string/theme_name_chocolate">Sô cô la</string>
     <string name="auto_user_color">Tự động chọn màu</string>
     <string name="get_layouts_message">Bạn có thể tìm và chia sẻ bố cục tại %s.</string>
-    <string name="settings_screen_about">Giới thiệu</string>
-    <string name="license">Bản quyền về mã nguồn mở</string>
+    <string name="settings_screen_about">Thông tin &amp; Cập nhật</string>
+    <string name="license">Giấy phép &amp; Nguồn gốc</string>
+    <string name="settings_screen_appearance">Giao diện &amp; Chủ đề</string>
+    <string name="settings_screen_secondary_layouts">Bố cục phụ</string>
+    <string name="save_log">Lưu nhật ký chẩn đoán</string>
+    <string name="backup_restore_message">Sao lưu hoặc khôi phục cài đặt KeyVN, từ điển cá nhân và danh sách từ đã học (không bao gồm Gemini API Key để đảm bảo bảo mật).</string>
     <string name="dialog_close">Đóng</string>
     <string name="text_tap_languages">Nhấn vào mục ngôn ngữ để mở cài đặt</string>
     <string name="settings_screen_toolbar">Thanh công cụ</string>
@@ -166,7 +170,7 @@
     <string name="more_autocorrect">Các trình sửa lỗi khác</string>
     <string name="suggest_clipboard_content_summary">Hiển thị nội dung đã sao chép trong phần gợi ý</string>
     <string name="day_or_night_day">Ngày</string>
-    <string name="button_backup">Lưu trữ</string>
+    <string name="button_backup">Sao lưu</string>
     <string name="theme_colors">Màu sắc</string>
     <string name="theme_name_pink" tools:keep="@string/theme_name_pink">Hồng</string>
     <string name="main_colors">Chỉ hiển thị màu chính</string>

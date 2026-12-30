@@ -54,20 +54,28 @@ import helium314.keyboard.latin.utils.IntentUtils
 @Composable
 fun BackupRestorePreference(setting: Setting) {
     var showDialog by rememberSaveable { mutableStateOf(false) }
+    Preference(name = setting.title, onClick = { showDialog = true })
+    BackupRestoreDialogHost(showDialog = showDialog, onDismiss = { showDialog = false })
+}
+
+@Composable
+fun BackupRestoreDialogHost(
+    showDialog: Boolean,
+    onDismiss: () -> Unit,
+) {
     val ctx = LocalContext.current
     var error: String? by rememberSaveable { mutableStateOf(null) }
     val backupLauncher = backupLauncher { error = it }
     val restoreLauncher = restoreLauncher { error = it }
-    Preference(name = setting.title, onClick = { showDialog = true })
     if (showDialog) {
         ConfirmationDialog(
-            onDismissRequest = { showDialog = false },
+            onDismissRequest = onDismiss,
             title = { Text(stringResource(R.string.backup_restore_title)) },
             content = { Text(stringResource(R.string.backup_restore_message)) },
             confirmButtonText = stringResource(R.string.button_backup),
             neutralButtonText = stringResource(R.string.button_restore),
             onNeutral = {
-                showDialog = false
+                onDismiss()
                 val intent = IntentUtils.getResolvableTypeIntent(ctx, "application/zip")
                     .setAction(Intent.ACTION_OPEN_DOCUMENT)
                 restoreLauncher.launch(intent)

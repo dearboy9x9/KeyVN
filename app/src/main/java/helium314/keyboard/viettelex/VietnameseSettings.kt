@@ -78,61 +78,18 @@ fun createVietnameseSettings(context: Context) = listOf(
             }
         )
         if (showDialog) {
-            ThreeButtonAlertDialog(
-                onDismissRequest = { showDialog = false },
-                onConfirmed = { showDialog = false },
-                confirmButtonText = null,
-                cancelButtonText = stringResource(android.R.string.ok),
-                neutralButtonText = if (words.isNotEmpty()) {
-                    stringResource(R.string.vn_slip_ignored_words_clear_all)
-                } else null,
-                onNeutral = {
+            VietSlipIgnoredWordsDialog(
+                title = setting.title,
+                words = words,
+                onRemoveWord = { word ->
+                    VietTelexSettings.removeIgnoredWord(prefs, word)
+                    words = VietTelexSettings.getIgnoredWordsSorted(prefs)
+                },
+                onClearAll = {
                     VietTelexSettings.clearIgnoredWords(prefs)
                     words = emptyList()
-                    showDialog = false
                 },
-                scrollContent = true,
-                title = { Text(setting.title) },
-                content = {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        if (words.isEmpty()) {
-                            Text(
-                                text = stringResource(R.string.vn_slip_ignored_words_empty),
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        } else {
-                            Text(
-                                text = stringResource(R.string.vn_slip_ignored_words_dialog_hint),
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.padding(bottom = 8.dp)
-                            )
-                            words.forEach { word ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            VietTelexSettings.removeIgnoredWord(prefs, word)
-                                            words = VietTelexSettings.getIgnoredWordsSorted(prefs)
-                                        }
-                                        .padding(vertical = 8.dp, horizontal = 4.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(text = word, style = MaterialTheme.typography.bodyLarge)
-                                    Text(
-                                        text = "✕",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.error
-                                    )
-                                }
-                                HorizontalDivider()
-                            }
-                        }
-                    }
-                }
+                onDismiss = { showDialog = false },
             )
         }
     },
@@ -165,4 +122,66 @@ fun VietnameseSubtypeSettings(locale: Locale) {
     VietTelexSettings.ALL_KEYS.forEach { key ->
         SettingsActivity.settingsContainer[key]?.Preference()
     }
+}
+
+@Composable
+fun VietSlipIgnoredWordsDialog(
+    title: String,
+    words: List<String>,
+    onRemoveWord: (String) -> Unit,
+    onClearAll: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ThreeButtonAlertDialog(
+        onDismissRequest = onDismiss,
+        onConfirmed = onDismiss,
+        confirmButtonText = null,
+        cancelButtonText = stringResource(android.R.string.ok),
+        neutralButtonText = if (words.isNotEmpty()) {
+            stringResource(R.string.vn_slip_ignored_words_clear_all)
+        } else null,
+        onNeutral = {
+            onClearAll()
+            onDismiss()
+        },
+        scrollContent = true,
+        title = { Text(title) },
+        content = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (words.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.vn_slip_ignored_words_empty),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                } else {
+                    Text(
+                        text = stringResource(R.string.vn_slip_ignored_words_dialog_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                    words.forEach { word ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onRemoveWord(word) }
+                                .padding(vertical = 12.dp, horizontal = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(text = word, style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                text = "✕",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                        HorizontalDivider()
+                    }
+                }
+            }
+        }
+    )
 }

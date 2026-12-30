@@ -59,6 +59,14 @@ fun AdvancedSettingsScreen(
     if ((b?.value ?: 0) < 0)
         Log.v("irrelevant", "stupid way to trigger recomposition on preference change")
     val items = listOf(
+        R.string.settings_category_advanced_modules,
+        SettingsWithoutKey.ADVANCED_LAYOUTS,
+        SettingsWithoutKey.ADVANCED_DICTIONARIES,
+        SettingsWithoutKey.ADVANCED_PREFERENCES,
+        SettingsWithoutKey.ADVANCED_CORRECTION,
+        if (helium314.keyboard.latin.utils.JniUtils.sHaveGestureLib) SettingsWithoutKey.ADVANCED_GESTURE else null,
+        SettingsWithoutKey.SAVE_LOG,
+        R.string.settings_screen_advanced,
         Settings.PREF_ALWAYS_INCOGNITO_MODE,
         Settings.PREF_KEY_LONGPRESS_TIMEOUT,
         Settings.PREF_SPACE_HORIZONTAL_SWIPE,
@@ -100,6 +108,41 @@ fun AdvancedSettingsScreen(
 
 @SuppressLint("ApplySharedPref")
 fun createAdvancedSettings(context: Context) = listOf(
+    Setting(context, SettingsWithoutKey.ADVANCED_LAYOUTS, R.string.settings_screen_secondary_layouts) {
+        Preference(
+            name = it.title,
+            onClick = { SettingsDestination.navigateTo(SettingsDestination.Layouts) },
+            icon = R.drawable.ic_settings_layout,
+        ) { NextScreenIcon() }
+    },
+    Setting(context, SettingsWithoutKey.ADVANCED_DICTIONARIES, R.string.dictionary_settings_category) {
+        Preference(
+            name = it.title,
+            onClick = { SettingsDestination.navigateTo(SettingsDestination.Dictionaries) },
+            icon = R.drawable.ic_dictionary,
+        ) { NextScreenIcon() }
+    },
+    Setting(context, SettingsWithoutKey.ADVANCED_PREFERENCES, R.string.settings_screen_preferences) {
+        Preference(
+            name = it.title,
+            onClick = { SettingsDestination.navigateTo(SettingsDestination.Preferences) },
+            icon = R.drawable.ic_settings_preferences,
+        ) { NextScreenIcon() }
+    },
+    Setting(context, SettingsWithoutKey.ADVANCED_CORRECTION, R.string.settings_screen_correction) {
+        Preference(
+            name = it.title,
+            onClick = { SettingsDestination.navigateTo(SettingsDestination.TextCorrection) },
+            icon = R.drawable.ic_settings_correction,
+        ) { NextScreenIcon() }
+    },
+    Setting(context, SettingsWithoutKey.ADVANCED_GESTURE, R.string.settings_screen_gesture) {
+        Preference(
+            name = it.title,
+            onClick = { SettingsDestination.navigateTo(SettingsDestination.GestureTyping) },
+            icon = R.drawable.ic_settings_gesture,
+        ) { NextScreenIcon() }
+    },
     Setting(context, Settings.PREF_ALWAYS_INCOGNITO_MODE,
         R.string.incognito, R.string.prefs_force_incognito_mode_summary)
     {

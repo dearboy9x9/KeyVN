@@ -47,4 +47,91 @@
     <string name="keypress_sound_profile_title">Kiểu âm thanh gõ phím</string>
     <string name="keypress_sound_profile_leobog_hi8se">Leobog HI8SE</string>
     <string name="keypress_sound_profile_unified_standard">Êm đồng bộ theo phím chữ</string>
+
+    <!-- Giao diện Cài đặt phổ thông & Xem trước trực tiếp KeyVN -->
+    <string name="keyvn_slogan">Bàn phím Tiếng Việt tối giản &amp; AI</string>
+    <string name="settings_group_vietnamese_ai">Gõ tiếng Việt &amp; AI</string>
+    <string name="settings_group_appearance_sound">Giao diện &amp; Âm thanh</string>
+    <string name="settings_group_clipboard_dictionary">Clipboard &amp; Từ điển cá nhân</string>
+    <string name="settings_group_backup_restore">Sao lưu &amp; Khôi phục</string>
+    <string name="settings_group_info_updates">Thông tin &amp; Cập nhật</string>
+    <string name="settings_group_advanced">Nâng cao</string>
+
+    <string name="settings_item_telex_title">Telex &amp; Sửa lỗi chính tả</string>
+    <string name="settings_item_telex_summary_fallback">Bỏ dấu tự do, vá trượt phím &amp; ngôn ngữ gõ</string>
+    <string name="settings_item_ai_gemini_title">AI Gemini (API Key &amp; Sửa câu)</string>
+    <string name="settings_item_ai_gemini_configured">Đã thiết lập API Key • Sửa sâu bằng AI &amp; ngoại tuyến</string>
+    <string name="settings_item_ai_gemini_offline">Chưa nhập Key • Đang dùng sửa nhanh ngoại tuyến</string>
+    <string name="settings_item_translate_title">Dịch trực tiếp 6 chiều</string>
+    <string name="settings_item_translate_summary">Việt ⇄ Anh ⇄ Trung trên thanh công cụ • Tùy chỉnh nút</string>
+    <string name="settings_item_theme_title">Giao diện Sáng / Tối &amp; Chủ đề</string>
+    <string name="settings_item_theme_summary_auto">Tự động Sáng/Tối • %1$s / %2$s</string>
+    <string name="settings_item_theme_summary_fixed">Chủ đề cố định • %1$s</string>
+    <string name="settings_item_live_preview_title">Căn chỉnh bàn phím trực quan</string>
+    <string name="settings_item_live_preview_summary">Cao %1$d%% · Lề dưới %2$d%% · Xem trước trực tiếp</string>
+    <string name="settings_item_sound_haptics_title">Âm thanh phím cơ &amp; Rung</string>
+    <string name="settings_item_sound_haptics_summary">%1$s · Rung: %2$s</string>
+    <string name="settings_state_on">Bật</string>
+    <string name="settings_state_off">Tắt</string>
+    <string name="settings_item_clipboard_title">Tự dọn &amp; Lịch sử Clipboard</string>
+    <string name="settings_item_clipboard_summary_minutes">Tự dọn sau %1$d phút</string>
+    <string name="settings_item_clipboard_summary_unlimited">Đang bật • Không giới hạn thời gian</string>
+    <string name="settings_item_clipboard_summary_off">Lịch sử Clipboard đang tắt</string>
+    <string name="settings_item_shortcuts_learned_title">Từ viết tắt &amp; Từ đã học</string>
+    <string name="settings_item_shortcuts_learned_summary">Từ điển cá nhân, gõ tắt &amp; thói quen gõ</string>
+    <string name="settings_item_backup_summary">Xuất / nhập cài đặt, từ điển &amp; từ đã học (không gồm API Key)</string>
+    <string name="settings_item_advanced_title">Cài đặt nâng cao</string>
+    <string name="settings_item_advanced_summary">Bố cục phụ, Từ điển hệ thống, Cử chỉ, Tùy chọn chuyên sâu &amp; Lưu nhật ký</string>
+
+    <!-- Tiêu đề màn hình con & điều hướng -->
+    <string name="settings_screen_vietnamese_typing">Telex &amp; Sửa chính tả</string>
+    <string name="settings_screen_sound_haptics">Âm thanh &amp; Rung</string>
+    <string name="settings_screen_clipboard_dictionary">Clipboard &amp; Từ điển</string>
+    <string name="settings_category_sound">Âm thanh gõ phím</string>
+    <string name="settings_category_haptics">Rung &amp; Phản hồi phím</string>
+    <string name="settings_category_personal_words">Từ điển cá nhân &amp; Học thói quen</string>
+    <string name="settings_category_advanced_modules">Mục chuyên sâu</string>
+    <string name="settings_link_languages_title">Ngôn ngữ &amp; Bố cục bàn phím</string>
+    <string name="settings_link_text_correction_title">Tùy chọn sửa văn bản đầy đủ</string>
+    <string name="settings_link_more_preferences_title">Tùy chọn nhập liệu khác</string>
+    <string name="settings_link_live_preview_cta">Mở căn chỉnh bàn phím trực quan</string>
+
+    <!-- Giới thiệu & Pháp lý -->
+    <string name="about_version_badge">Phiên bản %1$s</string>
+    <string name="about_github_subtitle">github.com/dearboy9x9/KeyVN</string>
+    <string name="privacy_policy_title">Chính sách bảo mật</string>
+    <string name="privacy_policy_summary">Xử lý cục bộ 100% • Không theo dõi hay thu thập dữ liệu</string>
+    <string name="privacy_policy_body">KeyVN đặt quyền riêng tư của bạn lên hàng đầu:\n\n• Mọi nội dung bạn gõ chỉ được xử lý cục bộ trên thiết bị. KeyVN không gắn mã theo dõi, không quảng cáo và không gửi dữ liệu gõ phím lên máy chủ.\n• Bộ gõ Telex, vá trượt phím 5 tầng, tính nhẩm nhanh (=) và từ điển cá nhân chạy 100% ngoại tuyến.\n• AI Sửa chính tả (Gemini) là tính năng hoàn toàn tùy chọn. Nếu bạn nhập Gemini API Key cá nhân, khóa chỉ được lưu cục bộ (và loại trừ khỏi file sao lưu); câu văn chỉ gửi tới Google Gemini khi bạn chủ động bấm nút sửa AI.\n• Thanh dịch 6 chiều chỉ gửi đoạn văn bạn nhập trực tiếp vào ô dịch.</string>
+    <string name="license_credits_title">Giấy phép &amp; Nguồn gốc</string>
+    <string name="license_credits_summary">GNU GPL v3.0 • HeliBoard · OpenBoard · AOSP · VietTelex</string>
+    <string name="license_credits_body">KeyVN là phần mềm mã nguồn mở phát hành theo giấy phép GNU General Public License v3.0 (GPL-3.0).\n\nMã nguồn chính thức:\nhttps://github.com/dearboy9x9/KeyVN\n\nGhi nhận nguồn gốc:\n• HeliBoard (Helium314) — nền tảng bàn phím mã nguồn mở hiện đại\n• OpenBoard &amp; AOSP LatinIME — mã nguồn bàn phím Android gốc\n• VietTelex — lõi xử lý bộ gõ Telex và dữ liệu từ vựng tiếng Việt</string>
+    <string name="license_view_full">Xem GPL v3.0</string>
+    <string name="about_developer_unlock_countdown">Chạm thêm %1$d lần để mở nhật ký chẩn đoán</string>
+    <string name="about_developer_unlocked">Đã mở khóa nhật ký chẩn đoán &amp; chế độ nhà phát triển</string>
+    <string name="about_diagnostic_section">Chẩn đoán</string>
+
+    <!-- Màn hình Căn chỉnh Bàn phím kèm Xem trước trực tiếp -->
+    <string name="live_preview_title">Căn chỉnh bàn phím</string>
+    <string name="live_preview_badge">Xem trước trực tiếp</string>
+    <string name="live_preview_tab_qwerty">QWERTY</string>
+    <string name="live_preview_tab_symbols">123</string>
+    <string name="live_preview_tab_light">Sáng</string>
+    <string name="live_preview_tab_dark">Tối</string>
+    <string name="live_preview_chat_hint">Khung xem trước thay đổi tức thì theo mép dưới</string>
+    <string name="live_preview_bottom_inset_label">Lề dưới: %1$d dp</string>
+    <string name="live_preview_height_title">Độ cao bàn phím</string>
+    <string name="live_preview_bottom_padding_title">Khoảng cách lề dưới</string>
+    <string name="live_preview_key_gap_title">Khoảng cách phím</string>
+    <string name="live_preview_font_scale_title">Cỡ chữ trên phím</string>
+    <string name="live_preview_key_shape_title">Bo góc &amp; kiểu phím</string>
+    <string name="live_preview_shape_default">Mặc định</string>
+    <string name="live_preview_shape_rounded">Bo tròn</string>
+    <string name="live_preview_shape_flat">Phẳng</string>
+    <string name="live_preview_metric_pct_dp">%1$d%% · ~%2$d dp</string>
+    <string name="live_preview_metric_pct">%1$d%%</string>
+    <string name="live_preview_reset">Đặt lại mặc định</string>
+    <string name="live_preview_cancel">Hủy</string>
+    <string name="live_preview_save">Lưu</string>
+    <string name="live_preview_saved_toast">Đã lưu căn chỉnh bàn phím</string>
+    <string name="live_preview_space_label">Tiếng Việt</string>
 </resources>
