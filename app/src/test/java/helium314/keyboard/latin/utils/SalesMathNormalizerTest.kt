@@ -388,7 +388,149 @@ class SalesMathNormalizerTest {
     }
 
     // -------------------------------------------------------------------------
-    // 9. Offline Latency Guard (< 1ms average per expression)
+    // 9. Product Codes Containing Numbers & Glued "<Number><Unit>" (v1.11.1)
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun bug1ProductCode66uIgnoredInQuantityBeforeMultiply() {
+        assertEquals(
+            "390.000",
+            MathEvaluator.evaluateFromTextBeforeEquals("2 cước 66u x 180k + 30 gen x 1000")
+        )
+    }
+
+    @Test
+    fun bug2PrefixProductCode66uAndGluedUnit30gen() {
+        assertEquals(
+            "390.000",
+            MathEvaluator.evaluateFromTextBeforeEquals("Cước 66u 2 sợi x 180k + 30gen x 1000")
+        )
+        assertEquals(
+            "390.000",
+            MathEvaluator.evaluateFromTextBeforeEquals("Cước 66u 2sợi x 180k + 30gen x 1000")
+        )
+    }
+
+    @Test
+    fun combinedBug1AndBug2ProductCodeWithGluedUnit() {
+        assertEquals(
+            "390.000",
+            MathEvaluator.evaluateFromTextBeforeEquals("2 cước 66u x 180k + 30gen x 1000")
+        )
+    }
+
+    @Test
+    fun gluedUnits2SoiAnd30genAtOperandPositions() {
+        assertEquals(
+            "390.000",
+            MathEvaluator.evaluateFromTextBeforeEquals("2sợi x 180k + 30gen x 1000")
+        )
+    }
+
+    @Test
+    fun gluedUnit5LyTraSuaWithTrailingItemWords() {
+        assertEquals("175.000", MathEvaluator.evaluateFromTextBeforeEquals("5ly trà sữa x 35k"))
+        assertEquals("175.000", MathEvaluator.evaluateFromTextBeforeEquals("Hôm nay hết 5ly trà sữa x 35k"))
+    }
+
+    @Test
+    fun gluedUnitsAcrossMultipleIndustries() {
+        assertEquals(
+            "280.000",
+            MathEvaluator.evaluateFromTextBeforeEquals("3cái x 50k + 4lon x 20k + 10tờ x 5k")
+        )
+        assertEquals("2.800.000", MathEvaluator.evaluateFromTextBeforeEquals("2đêm x 1,4tr"))
+        assertEquals(
+            "4.450.000",
+            MathEvaluator.evaluateFromTextBeforeEquals("3suất x 150k + 2vợt x 2tr")
+        )
+    }
+
+    @Test
+    fun productCodeNumericBeer333() {
+        assertEquals("700.000", MathEvaluator.evaluateFromTextBeforeEquals("2 thùng bia 333 x 350k"))
+    }
+
+    @Test
+    fun productCodePhoneModel16Pro() {
+        assertEquals("50.000.000", MathEvaluator.evaluateFromTextBeforeEquals("2 iphone 16 pro x 25tr"))
+        assertEquals("50.000.000", MathEvaluator.evaluateFromTextBeforeEquals("2 iphone 16 x 25tr"))
+    }
+
+    @Test
+    fun productCodeRacket100zzAnd65tiAndAlphaNum() {
+        assertEquals("12.000.000", MathEvaluator.evaluateFromTextBeforeEquals("3 vợt 100zz x 4tr"))
+        assertEquals("360.000", MathEvaluator.evaluateFromTextBeforeEquals("2 cước 65ti x 180k"))
+        assertEquals("8.000.000", MathEvaluator.evaluateFromTextBeforeEquals("2 vợt AX100 x 4tr"))
+    }
+
+    @Test
+    fun productCodeShuttleSpeed77() {
+        assertEquals("1.300.000", MathEvaluator.evaluateFromTextBeforeEquals("5 ống cầu 77 x 260k"))
+    }
+
+    @Test
+    fun productCodeClothingSize42() {
+        assertEquals("600.000", MathEvaluator.evaluateFromTextBeforeEquals("3 áo size 42 x 200k"))
+    }
+
+    @Test
+    fun prefixIdentifierCourtNumberBeforeQuantity() {
+        assertEquals("240.000", MathEvaluator.evaluateFromTextBeforeEquals("Sân 3 2 tiếng x 120k"))
+    }
+
+    @Test
+    fun tightenedUsdtSuffixStillWorksAtOperandPosition() {
+        assertEquals("25.850.000", MathEvaluator.evaluateFromTextBeforeEquals("1000u x 25.850"))
+        assertEquals("25.850.000", MathEvaluator.evaluateFromTextBeforeEquals("1000 usdt x 25.850"))
+        assertEquals("25.850.000", MathEvaluator.evaluateFromTextBeforeEquals("1000u usdt x 25.850"))
+    }
+
+    @Test
+    fun mandatoryRegressionMatrixAfterProductCodeRules() {
+        assertEquals("800.000", MathEvaluator.evaluateFromTextBeforeEquals("2kg5 tôm x 320k"))
+        assertEquals("660.000.000", MathEvaluator.evaluateFromTextBeforeEquals("55m2 x 12tr"))
+        assertEquals("180.000", MathEvaluator.evaluateFromTextBeforeEquals("1h30 x 120k"))
+        assertEquals(
+            "2.300.000",
+            MathEvaluator.evaluateFromTextBeforeEquals("Phòng 2411, 2 đêm x 1,4tr - cọc 500k")
+        )
+        assertEquals("4.800.000", MathEvaluator.evaluateFromTextBeforeEquals("3 phòng x 2 đêm x 800k"))
+        assertEquals(
+            "240.000",
+            MathEvaluator.evaluateFromTextBeforeEquals("Hôm nay 30/12 hết 2 tiếng x 120k")
+        )
+    }
+
+    @Test
+    fun rejectsProductCodeWithoutQuantityAndStandaloneGluedUnit() {
+        assertNull(MathEvaluator.evaluateFromTextBeforeEquals("Cước 66u x 180k"))
+        assertNull(MathEvaluator.evaluateFromTextBeforeEquals("30gen"))
+        assertNull(MathEvaluator.evaluateFromTextBeforeEquals("1000u"))
+    }
+
+    @Test
+    fun liveRecalcWorksWithProductCodesAndGluedUnits() {
+        val plan = MathEvaluator.recalculateLine(
+            "3",
+            " cước 66u x 180k + 30gen x 1000 =390.000"
+        )
+        assertNotNull(plan)
+        assertEquals("390.000", plan!!.oldTail)
+        assertEquals("570.000", plan.newTail)
+        assertEquals("570000", plan.finalRawResult)
+
+        // Editing product code before actual quantity must NOT trigger recalc
+        assertNull(
+            MathEvaluator.recalculateLine(
+                "Cước 65ti",
+                " 2 sợi x 180k + 30gen x 1000 =390.000"
+            )
+        )
+    }
+
+    // -------------------------------------------------------------------------
+    // 10. Offline Latency Guard (< 1ms average per expression)
     // -------------------------------------------------------------------------
 
     @Test

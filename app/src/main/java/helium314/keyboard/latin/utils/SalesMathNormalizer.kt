@@ -36,6 +36,7 @@ internal object SalesMathNormalizer {
         WORD_OP_SUB,
         WORD_OP_MUL,
         WORD_OP_DIV,
+        GLUED_NUM_WORD,
         HARD_SEP,
         NON_MATH
     }
@@ -60,7 +61,9 @@ internal object SalesMathNormalizer {
 
     private const val MAX_PRE_OP_LABEL_WORDS = 3
     private const val MAX_POST_OP_LABEL_WORDS = 3
+    private const val MAX_POST_CODE_VARIANT_WORDS = 2
     private const val MAX_TRAILING_UNIT_WORDS = 2
+    private const val MAX_GLUED_UNIT_LETTERS = 10
 
     // Currency multipliers (do NOT include 'm' because 'm' = meter in construction/retail)
     private val CURRENCY_MULTIPLIERS: Map<String, BigDecimal> = mapOf(
@@ -117,7 +120,7 @@ internal object SalesMathNormalizer {
         "kg", "ký", "kí", "ky", "ki", "g", "gr", "gram", "mg", "lạng", "lang", "tấn", "tan", "tạ", "ta", "yến", "yen",
         "l", "lít", "lit", "ml", "cc",
         "h", "p", "phút", "phut", "giờ", "gio",
-        "đ", "đồng", "dong", "vnd", "vnđ", "usd", "usdt", "usdc", "u", "tệ", "te", "ndt", "cny", "rmb",
+        "đ", "đồng", "dong", "vnd", "vnđ", "usd", "usdt", "usdc", "tệ", "te", "ndt", "cny", "rmb",
         "eur", "jpy", "krw", "won", "aud", "sgd", "gbp", "hkd", "twd", "baht"
     )
 
@@ -636,7 +639,28 @@ internal object SalesMathNormalizer {
                 )
             }
 
-            // Unknown alphanumeric token glued to number (e.g. "50abc", "12px") -> NON_MATH
+            // Case F: generic glued "<number><1..10 Vietnamese letters>" (e.g. "30gen", "2sợi", "5ly", "1000u", "66u", "100zz")
+            // Resolved contextually in foldTokens / extractTrailingExpression:
+            // - At operand position -> promoted to NUMBER (Quy tắc 2)
+            // - After item words before multiplication -> skipped as product code (Quy tắc 1)
+            if (gluedSuffix.length in 1..MAX_GLUED_UNIT_LETTERS &&
+                gluedSuffix.all { it.isLetter() } &&
+                (suffixEnd >= input.length || !input[suffixEnd].isDigit())
+            ) {
+                val parsedNum = parseNumericCore(numCore, hasUnitOrMultiplier = true)
+                if (parsedNum != null) {
+                    return Token(
+                        type = TokenType.GLUED_NUM_WORD,
+                        start = overrideStart,
+                        end = suffixEnd,
+                        raw = input.substring(overrideStart, suffixEnd),
+                        normValue = parsedNum.toPlainString(),
+                        isImplicitUnit = true
+                    )
+                }
+            }
+
+            // Unknown alphanumeric token glued to number (e.g. "66u2", "12px2") -> NON_MATH
             var fullEnd = suffixEnd
             while (fullEnd < input.length && input[fullEnd].isLetterOrDigit()) {
                 fullEnd++
@@ -810,9 +834,20 @@ internal object SalesMathNormalizer {
                 }
             }
 
+            // 3b. Contextual promotion of glued "<number><1..10 letters>" (e.g. "30gen", "2sợi", "5ly", "1000u")
+            // Promote to NUMBER ONLY when at an operand position (start of clause, after operator/'('/HARD_SEP/NON_MATH,
+            // or '<num>u' explicitly paired with 'usdt'). Keep as GLUED_NUM_WORD after item words (e.g. "2 cước 66u", "Cước 66u").
+            val effectiveTok = if (tok.type == TokenType.GLUED_NUM_WORD &&
+                isGluedNumWordAtOperandPosition(tok, out, rawTokens, i)
+            ) {
+                tok.copy(type = TokenType.NUMBER)
+            } else {
+                tok
+            }
+
             // 4. Number-led multi-token patterns (durations, "rưỡi", space-separated multipliers, "/unit")
-            if (tok.type == TokenType.NUMBER && !tok.isPercent) {
-                var current = tok
+            if (effectiveTok.type == TokenType.NUMBER && !effectiveTok.isPercent) {
+                var current = effectiveTok
                 var consumed = 1
 
                 // 4a. "2 tiếng 30 [phút]" / "2 giờ 15 [p]" / "2h 30"
@@ -945,11 +980,55 @@ internal object SalesMathNormalizer {
                 continue
             }
 
-            out.add(tok)
+            out.add(effectiveTok)
             i++
         }
 
         return out
+    }
+
+    private fun isGluedNumWordAtOperandPosition(
+        tok: Token,
+        foldedBefore: List<Token>,
+        rawTokens: List<Token>,
+        rawIdx: Int
+    ): Boolean {
+        val prev = foldedBefore.lastOrNull() ?: return true
+        when (prev.type) {
+            TokenType.HARD_SEP,
+            TokenType.LPAREN,
+            TokenType.OP_ADD,
+            TokenType.OP_SUB,
+            TokenType.OP_MUL,
+            TokenType.OP_DIV,
+            TokenType.WORD_OP_ADD,
+            TokenType.WORD_OP_SUB,
+            TokenType.WORD_OP_MUL,
+            TokenType.WORD_OP_DIV,
+            TokenType.NON_MATH -> return true
+            TokenType.GLUED_NUM_WORD -> {
+                // Allow "<item> <code_like_66u> <qty_like_2sợi>" when there is NO leading quantity before the code
+                return findQuantityBeforeProductCode(foldedBefore, 0, foldedBefore.lastIndex - 1) == null
+            }
+            TokenType.WORD -> {
+                // Special USDT check: "<num>u usdt" is explicitly crypto unless preceded by "<qty> <1..3 words>"
+                val lowerRaw = tok.raw.lowercase(VN_LOCALE)
+                val endsWithSingleU = lowerRaw.length >= 2 &&
+                    lowerRaw.last() == 'u' &&
+                    lowerRaw[lowerRaw.length - 2].isDigit()
+                if (endsWithSingleU && rawIdx + 1 < rawTokens.size) {
+                    val next = rawTokens[rawIdx + 1]
+                    if (next.type == TokenType.WORD &&
+                        next.raw.lowercase(VN_LOCALE) == "usdt" &&
+                        findQuantityBeforeProductCode(foldedBefore, 0, foldedBefore.lastIndex) == null
+                    ) {
+                        return true
+                    }
+                }
+                return false
+            }
+            else -> return false
+        }
     }
 
     private fun applyHalfSuffix(current: Token, newEnd: Int, input: String): Token? {
@@ -1290,6 +1369,10 @@ internal object SalesMathNormalizer {
     /**
      * Looks to the left of an operator for the left operand (NUMBER or RPAREN),
      * skipping 0..MAX_PRE_OP_LABEL_WORDS unit/item description words (e.g. "2 tiếng", "2 ly trà sữa", "2 ống cầu", "3 áo phông").
+     *
+     * Before multiplication operators (`x`, `*`, `×`, `nhân`, `giá`, `@`), also recognizes and skips
+     * product codes/specs containing numbers (e.g. "2 cước 66u", "2 thùng bia 333", "2 iphone 16 pro",
+     * "3 vợt 100zz", "5 ống cầu 77", "3 áo size 42") when preceded by `<Quantity> <1..3 item words>`.
      */
     private fun findLeftOperandBeforeOperator(
         tokens: List<Token>,
@@ -1303,20 +1386,87 @@ internal object SalesMathNormalizer {
         while (scan >= minIdx) {
             val t = tokens[scan]
             if (t.type == TokenType.NUMBER || t.type == TokenType.RPAREN) {
+                if (opChar == '*' && isPlainProductCodeNumber(t)) {
+                    val trailingAreVariantOnly = skippedWords <= MAX_POST_CODE_VARIANT_WORDS &&
+                        areAllNonUnitWords(tokens, scan + 1, startFrom)
+                    if (trailingAreVariantOnly) {
+                        val realQtyIdx = findQuantityBeforeProductCode(tokens, minIdx, scan - 1)
+                        if (realQtyIdx != null) {
+                            return realQtyIdx
+                        }
+                    }
+                }
                 return scan
+            }
+            if (opChar == '*' && isNonOperandProductCode(t) && skippedWords <= MAX_POST_CODE_VARIANT_WORDS) {
+                val realQtyIdx = findQuantityBeforeProductCode(tokens, minIdx, scan - 1)
+                if (realQtyIdx != null) {
+                    return realQtyIdx
+                }
+                return null
             }
             if (t.type == TokenType.WORD && skippedWords < MAX_PRE_OP_LABEL_WORDS) {
                 skippedWords++
                 scan--
                 continue
             }
-            // Also allow skipping a known unit word that happens to be classified as WORD_OP?
-            // (None of our unit words are in WORD_OP except potentially nothing; keep strict!)
             return null
         }
 
-        // Suppress unused parameter warning while keeping hook for future per-op tuning
-        if (opChar == '\u0000') return null
+        return null
+    }
+
+    private fun isPlainProductCodeNumber(t: Token): Boolean =
+        t.type == TokenType.NUMBER &&
+            !t.isCurrencyShorthand &&
+            !t.isPercent &&
+            !t.isDuration &&
+            !t.isImplicitUnit
+
+    private fun isNonOperandProductCode(t: Token): Boolean {
+        if (t.type == TokenType.GLUED_NUM_WORD) return true
+        if (t.type != TokenType.NON_MATH) return false
+        val raw = t.raw
+        if (raw.isEmpty() || raw.length > 16) return false
+        var hasLetter = false
+        var hasDigit = false
+        for (ch in raw) {
+            when {
+                ch.isLetter() -> hasLetter = true
+                ch.isDigit() -> hasDigit = true
+                ch == '_' -> {}
+                else -> return false
+            }
+        }
+        return hasLetter && hasDigit
+    }
+
+    private fun areAllNonUnitWords(tokens: List<Token>, fromIdx: Int, toIdx: Int): Boolean {
+        for (k in fromIdx..toIdx) {
+            val t = tokens[k]
+            if (t.type != TokenType.WORD) return false
+            if (t.raw.lowercase(VN_LOCALE) in KNOWN_SALES_UNITS_AND_LABELS) return false
+        }
+        return true
+    }
+
+    /**
+     * Searches immediately left of a product code token for `<Quantity> <1..MAX_PRE_OP_LABEL_WORDS WORD>`.
+     * Stops at any operator, clause separator, or non-word token.
+     */
+    private fun findQuantityBeforeProductCode(tokens: List<Token>, minIdx: Int, beforeCodeIdx: Int): Int? {
+        var scan = beforeCodeIdx
+        var descWords = 0
+        while (scan >= minIdx && descWords < MAX_PRE_OP_LABEL_WORDS && tokens[scan].type == TokenType.WORD) {
+            descWords++
+            scan--
+        }
+        if (descWords in 1..MAX_PRE_OP_LABEL_WORDS && scan >= minIdx) {
+            val qtyTok = tokens[scan]
+            if (qtyTok.type == TokenType.NUMBER || qtyTok.type == TokenType.RPAREN) {
+                return scan
+            }
+        }
         return null
     }
 
