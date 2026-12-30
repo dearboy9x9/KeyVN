@@ -48,14 +48,28 @@ jobs:
             VERSION_NAME="${TAG_NAME#v}"
             VERSION_NAME="${VERSION_NAME#V}"
 
-            TAG_OBJ_TYPE="$(git cat-file -t "refs/tags/$TAG_NAME" 2>/dev/null || true)"
-            if [ "$TAG_OBJ_TYPE" = "tag" ]; then
-              RAW_NOTES="$(git for-each-ref "refs/tags/$TAG_NAME" --format='%(contents)')"
+            # Ưu tiên 1: Trích đúng khối `## <TAG_NAME>` từ RELEASE_NOTES.md
+            if [ -f "RELEASE_NOTES.md" ]; then
+              RAW_MD_NOTES="$(awk -v tag="$TAG_NAME" '
+                { sub(/\r$/, "") }
+                $0 ~ "^##[[:space:]]+" tag "[[:space:]]*$" { found=1; next }
+                found && ($0 ~ "^---[[:space:]]*$" || $0 ~ "^#{1,2}[[:space:]]+") { exit }
+                found { print }
+              ' RELEASE_NOTES.md | sed -e '/./,$!d' -e ':a' -e '/^[[:space:]]*$/{$d;N;ba' -e '}')"
+              if [ -n "$(printf '%s' "$RAW_MD_NOTES" | tr -d '[:space:]')" ]; then
+                NOTES="$RAW_MD_NOTES"
+              fi
+            fi
+
+            # Ưu tiên 2: Lấy nội dung annotated tag message
+            if [ -z "$(printf '%s' "$NOTES" | tr -d '[:space:]')" ]; then
+              RAW_NOTES="$(git tag -l --format='%(contents)' "$TAG_NAME" 2>/dev/null || true)"
               if [ -n "$(printf '%s' "$RAW_NOTES" | tr -d '[:space:]')" ]; then
                 NOTES="$RAW_NOTES"
               fi
             fi
 
+            # Fallback cuối cùng: Lấy git log như cũ
             if [ -z "$(printf '%s' "$NOTES" | tr -d '[:space:]')" ]; then
               PREV_TAG="$(git describe --tags --abbrev=0 "${TAG_NAME}^" 2>/dev/null || true)"
               if [ -n "$PREV_TAG" ]; then

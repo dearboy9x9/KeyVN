@@ -1,3 +1,13 @@
+## v1.10.0
+
+- Làm mới giao diện Cài đặt KeyVN: mặc định Tiếng Việt (có cần gạt chuyển nhanh Tiếng Việt / English), gom gọn 5 nhóm phổ thông, bỏ sạch mục trùng lặp và dọn màn hình Giới thiệu.
+- Thêm màn hình Căn chỉnh bàn phím trực quan (Live Preview) ghim cố định: kéo chỉnh độ cao, lề dưới (dp), kích thước và bo góc phím thấy ngay kết quả trước khi lưu.
+- Tự động bung phím tắt cá nhân ngay khi nhấn phím Cách hoặc dấu câu (hỗ trợ hoàn tác bằng 1 lần Backspace).
+- Thêm nút Gõ tắt nhanh ngay cạnh biểu tượng AI trên thanh công cụ để thêm/cập nhật phím tắt ngay khi đang chat, kèm tính năng Xuất bộ gõ tắt (`.json`).
+- Cải thiện tự sửa lỗi dư phím trượt cuối từ (kể cả khi kết thúc bằng dấu `.`), lọc bỏ từ sai còn sót trên thanh gợi ý và nâng cấp bộ tự học lỗi gõ cá nhân chống học ngược.
+
+---
+
 # ⌨️ KeyVN — Bàn phím Tiếng Việt tối giản & AI
 
 **KeyVN** là bàn phím Android miễn phí, không quảng cáo, mã nguồn mở tại [dearboy9x9/KeyVN](https://github.com/dearboy9x9/KeyVN), kết hợp giao diện tối giản hiện đại (Sáng / Tối), lõi bỏ dấu Telex tự do thông minh, âm thanh phím cơ thật **Leobog HI8SE**, công cụ tính nhẩm sau dấu `=`, thanh dịch trực tiếp tích hợp 6 chiều và AI sửa chính tả cả câu.
