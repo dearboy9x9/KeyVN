@@ -1,3 +1,11 @@
+## v1.11.1
+
+- **Bỏ qua mã sản phẩm chứa số khi tính nhẩm bán hàng:** Nhận diện chính xác số lượng thật thay vì nhầm mã hàng (`66u`, `333`, `100zz`, `16 pro`, `size 42`...). Ví dụ: `2 cước 66u x 180k + 30 gen x 1000 =` ra đúng `390.000`, `2 thùng bia 333 x 350k =` ra `700.000`, `2 iphone 16 pro x 25tr =` ra `50.000.000`.
+- **Tự tách đơn vị viết dính liền số lượng:** Hỗ trợ các cụm gõ nhanh không dấu cách như `30gen`, `2sợi`, `5ly`, `3cái`, `2đêm` (`Cước 66u 2 sợi x 180k + 30gen x 1000 = 390.000`).
+- **Chuẩn hóa hậu tố & nhãn tiền tố:** Chỉ tính hậu tố `u` (USDT) khi đứng độc lập (`1000u x 25.850 = 25.850.000`), không nhầm vào mã hàng; giữ chuẩn nhãn tiền tố như `Sân 3 2 tiếng x 120k = 240.000`.
+
+---
+
 ## v1.10.0
 
 - Làm mới giao diện Cài đặt KeyVN: mặc định Tiếng Việt (có cần gạt chuyển nhanh Tiếng Việt / English), gom gọn 5 nhóm phổ thông, bỏ sạch mục trùng lặp và dọn màn hình Giới thiệu.
