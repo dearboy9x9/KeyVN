@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.latin.utils
 
-import net.objecthunter.exp4j.ExpressionBuilder
 import java.math.BigDecimal
+import java.math.MathContext
 import java.math.RoundingMode
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.Locale
-import kotlin.math.abs
 
 /**
- * Safely evaluates math expressions typed immediately before '=' (iOS Math Notes style).
+ * Safely evaluates math and Vietnamese natural-language sales expressions typed immediately
+ * before '=' (iOS Math Notes style), using [BigDecimal] for commercial accuracy.
  * All operations are wrapped in try-catch so keyboard input can never crash.
  */
 object MathEvaluator {
@@ -27,48 +27,29 @@ object MathEvaluator {
         val finalRawResult: String
     )
 
-    private const val MAX_LOOKBACK_CHARS = 50
-    private const val MAX_MAGNITUDE = 1e15
+    private const val MAX_LOOKBACK_CHARS = 160
+    private val MAX_MAGNITUDE = BigDecimal("1000000000000000") // 1e15
+    private val HUNDRED = BigDecimal("100")
+    private val DECIMAL_MC = MathContext(34, RoundingMode.HALF_UP)
 
-    // Atom: optional unary +/-, optional '(', number (supporting VN '.' thousands & ',' decimal) with optional k/tr/%, optional ')'
-    private const val ATOM_PATTERN =
+    // Atom for chained continuation after an evaluated result (e.g. "+50", "-10%", "x2")
+    private const val CHAIN_ATOM_PATTERN =
         """(?:[+\-]\s*)?(?:\(\s*)*(?:[+\-]\s*)?\d+(?:[.,]\d+)*(?:(?:[tT][rR]|[kK])|%)?(?:\s*\))*"""
 
-    // Binary operator: +, -, *, /, ×, ÷, x, X, or ':' (excluding prose colon like "1: 5+5" where ':' has no space before it and space after it)
-    private const val BINARY_OP_PATTERN =
+    private const val CHAIN_BINARY_OP_PATTERN =
         """(?:\s*[+\-*/×÷xX]\s*|\s+:\s*|:(?!\s))"""
-
-    // Matches a valid math expression anchored at the end of the text before '='.
-    // Lookbehind prevents matching inside words/identifiers (e.g. "a1+2", "a1,5+2", or "test50k").
-    private val TRAILING_EXPRESSION_REGEX = Regex(
-        """(?<![\p{L}\d_.])(?<!\d,)($ATOM_PATTERN(?:$BINARY_OP_PATTERN$ATOM_PATTERN)*)$"""
-    )
 
     // Matches a chained continuation after an evaluated result, e.g. "+50" or "-10%" or "x2".
     private val CHAIN_CONTINUATION_REGEX = Regex(
-        """^$BINARY_OP_PATTERN$ATOM_PATTERN(?:$BINARY_OP_PATTERN$ATOM_PATTERN)*\s*$"""
+        """^$CHAIN_BINARY_OP_PATTERN$CHAIN_ATOM_PATTERN(?:$CHAIN_BINARY_OP_PATTERN$CHAIN_ATOM_PATTERN)*\s*$"""
     )
 
     // Matches an existing numeric result right after '=' (supports optional '-' and '.' / ',' separators,
     // without capturing trailing sentence punctuation like '.' or ',' followed by space/EOL).
     private val OLD_RESULT_REGEX = Regex("""-?\d+(?:[.,]\d+)*""")
 
-    // Detects at least one infix operator, '%', or Vietnamese unit suffix ('k' / 'tr')
-    // so plain numbers like "123=" or "-5=" or words like "a=" are never evaluated.
-    private val HAS_TRIGGER_REGEX = Regex(
-        """(?:[tT][rR]|[kK]|%|[\d\)kKrR%]\s*[+\-*/×÷:xX])"""
-    )
-
-    // Step A: Vietnamese thousand separator dots (starts with 1-9, followed by one or more .ddd groups).
-    // Preserves decimals < 1 (e.g. 0.125) and non-3-digit decimals (e.g. 2.5, 3.14).
-    private val VN_THOUSAND_DOT_REGEX = Regex("""(?<![\d.,])[1-9]\d{0,2}(?:\.\d{3})+(?![\d.])""")
-    // Step B: Vietnamese decimal comma between digits -> dot for exp4j (e.g. 3461,99 -> 3461.99).
-    private val VN_DECIMAL_COMMA_REGEX = Regex("""(\d),(\d)""")
-    private val TR_SUFFIX_REGEX = Regex("""(\d+(?:\.\d+)?)[tT][rR]""")
-    private val K_SUFFIX_REGEX = Regex("""(\d+(?:\.\d+)?)[kK]""")
-    private val ADD_SUB_PERCENT_REGEX = Regex("""([+-])(\d+(?:\.\d+)?)%""")
-    private val STANDALONE_PERCENT_REGEX = Regex("""(\d+(?:\.\d+)?)%""")
-    private val WHITESPACE_REGEX = Regex("""\s+""")
+    // Email pattern so '@' works as a price operator ("2 áo @ 150k") while emails are still ignored.
+    private val EMAIL_LIKE_REGEX = Regex("""[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}""")
 
     /**
      * Converts a formatted Vietnamese number string (e.g. "600.000", "-1.250.000", "3.561,99")
@@ -94,8 +75,8 @@ object MathEvaluator {
     }
 
     /**
-     * Extracts and evaluates a math expression immediately preceding '=' from [textBeforeCursor].
-     * Returns the formatted result string (e.g. "600.000", "3,33"), or null if no valid
+     * Extracts and evaluates a math/sales expression immediately preceding '=' from [textBeforeCursor].
+     * Returns the formatted result string (e.g. "600.000", "240.000", "3,33"), or null if no valid
      * expression was found or evaluation failed.
      */
     @JvmStatic
@@ -103,7 +84,7 @@ object MathEvaluator {
         evaluateResultFromTextBeforeEquals(textBeforeCursor)?.formatted
 
     /**
-     * Extracts and evaluates a math expression immediately preceding '=' from [textBeforeCursor],
+     * Extracts and evaluates a math/sales expression immediately preceding '=' from [textBeforeCursor],
      * returning both the formatted display string and the plain copy-friendly number string.
      */
     @JvmStatic
@@ -123,44 +104,32 @@ object MathEvaluator {
                 .trimEnd()
             if (snippet.isEmpty()) return null
 
-            val match = TRAILING_EXPRESSION_REGEX.find(snippet) ?: return null
-            if (match.range.first > 0 && !isValidExpressionPredecessor(snippet[match.range.first - 1])) {
-                return null
-            }
-            val rawExpr = match.groupValues[1].trim()
-            if (rawExpr.isEmpty()) return null
-
-            evaluateExpressionResult(rawExpr)
+            val extracted = SalesMathNormalizer.extract(snippet) ?: return null
+            evaluateNormalized(extracted.normalizedExpression)
         } catch (_: Throwable) {
             null
         }
     }
 
     /**
-     * Evaluates a standalone math expression string and returns the formatted Vietnamese result,
-     * or null if invalid or not a calculation.
+     * Evaluates a standalone math or Vietnamese sales expression string and returns the formatted
+     * Vietnamese result, or null if invalid or not a calculation.
      */
     @JvmStatic
     fun evaluateExpression(rawExpression: String): String? =
         evaluateExpressionResult(rawExpression)?.formatted
 
     /**
-     * Evaluates a standalone math expression string and returns both formatted and plain number strings,
-     * or null if invalid or not a calculation.
+     * Evaluates a standalone math or Vietnamese sales expression string and returns both formatted
+     * and plain number strings, or null if invalid or not a calculation.
      */
     @JvmStatic
     fun evaluateExpressionResult(rawExpression: String): EvalResult? {
         return try {
             val trimmed = rawExpression.trim()
             if (trimmed.isEmpty()) return null
-            if (!HAS_TRIGGER_REGEX.containsMatchIn(trimmed)) return null
-
-            val normalized = normalizeExpression(trimmed) ?: return null
-            val value = ExpressionBuilder(normalized).build().evaluate()
-            if (value.isNaN() || value.isInfinite() || abs(value) >= MAX_MAGNITUDE) {
-                return null
-            }
-            formatEvalResult(value)
+            val extracted = SalesMathNormalizer.extract(trimmed) ?: return null
+            evaluateNormalized(extracted.normalizedExpression)
         } catch (_: Throwable) {
             null
         }
@@ -168,10 +137,11 @@ object MathEvaluator {
 
     /**
      * Re-evaluates a formula on the current line when the cursor is positioned inside the expression
-     * before '='. Supports chained equations on the same line (e.g. "100+300=300+50=350" ->
+     * before '='. Supports both pure arithmetic and Vietnamese natural-language sales expressions,
+     * as well as chained equations on the same line (e.g. "100+300=300+50=350" ->
      * replaces "300+50=350" with "400+50=450").
      *
-     * Returns null when the cursor is not editing a valid math expression before '=', when the
+     * Returns null when the cursor is not editing a valid expression before '=', when the
      * expression is incomplete/invalid, when the context looks like a URL/query/variable assignment,
      * or when the recalculated result matches the existing text.
      */
@@ -202,21 +172,13 @@ object MathEvaluator {
             val lhsTrimmedEnd = lhsSegment.trimEnd()
             if (lhsTrimmedEnd.isEmpty()) return null
 
-            val match = TRAILING_EXPRESSION_REGEX.find(lhsTrimmedEnd) ?: return null
-            val exprStartInSegment = match.range.first
-            if (exprStartInSegment > 0 && !isValidExpressionPredecessor(lhsTrimmedEnd[exprStartInSegment - 1])) {
-                return null
-            }
-
-            val exprStartInLine = lhsSegmentStart + exprStartInSegment
+            val extracted = SalesMathNormalizer.extract(lhsTrimmedEnd) ?: return null
+            val exprStartInLine = lhsSegmentStart + extracted.startIndex
             if (cursorInLine < exprStartInLine || cursorInLine > firstEqualsIdx) {
                 return null
             }
 
-            val rawExpr = match.groupValues[1].trim()
-            if (rawExpr.isEmpty()) return null
-
-            val firstResult = evaluateExpressionResult(rawExpr) ?: return null
+            val firstResult = evaluateNormalized(extracted.normalizedExpression) ?: return null
 
             var pos = firstEqualsIdx + 1
             while (pos < line.length && (line[pos] == ' ' || line[pos] == '\t')) {
@@ -275,9 +237,6 @@ object MathEvaluator {
         }
     }
 
-    private fun isValidExpressionPredecessor(ch: Char): Boolean =
-        ch.isWhitespace() || ch in ":;,\"'«[{"
-
     private fun hasDisallowedResultSuffix(line: String, endIdx: Int): Boolean {
         if (endIdx >= line.length) return false
         val ch = line[endIdx]
@@ -301,85 +260,22 @@ object MathEvaluator {
         return token.contains("://")
             || token.contains('?')
             || token.contains('&')
-            || token.contains('@')
+            || EMAIL_LIKE_REGEX.containsMatchIn(token)
             || token.startsWith("www.", ignoreCase = true)
     }
 
-    private fun normalizeExpression(raw: String): String? {
-        // 1. Remove spaces
-        var expr = WHITESPACE_REGEX.replace(raw, "")
-        if (expr.isEmpty()) return null
-
-        // 2. Step A: Strip Vietnamese thousand separator dots (e.g. 5.992 -> 5992, 1.250.000 -> 1250000, 3.461,99 -> 3461,99)
-        // Does NOT touch decimals < 1 (0.125) or non-3-digit decimals (2.5, 3.14).
-        expr = VN_THOUSAND_DOT_REGEX.replace(expr) { it.value.replace(".", "") }
-
-        // 3. Step B: Convert Vietnamese decimal comma between digits to dot for exp4j (e.g. 3461,99 -> 3461.99, 1,5tr -> 1.5tr)
-        expr = VN_DECIMAL_COMMA_REGEX.replace(expr, "$1.$2")
-
-        // 4. Step C: Replace Vietnamese-friendly operators: x/× -> *, :/÷ -> /
-        expr = expr
-            .replace('×', '*')
-            .replace('x', '*')
-            .replace('X', '*')
-            .replace('÷', '/')
-            .replace(':', '/')
-
-        // 5. Expand Vietnamese currency suffixes (tr -> *1000000, k -> *1000)
-        // Parentheses preserve precedence (e.g. 10000/2k -> 10000/(2*1000) = 5).
-        expr = TR_SUFFIX_REGEX.replace(expr, "($1*1000000)")
-        expr = K_SUFFIX_REGEX.replace(expr, "($1*1000)")
-
-        // 6. Expand percentage shortcuts: A-B% -> (A)*(1-(B/100.0)), A+B% -> (A)*(1+(B/100.0))
-        expr = expandPercentages(expr)
-
-        return expr.takeIf { it.isNotEmpty() }
-    }
-
-    private fun expandPercentages(input: String): String {
-        var current = input
-        // Iteratively expand binary A+B% and A-B% from left to right.
-        while (true) {
-            val match = ADD_SUB_PERCENT_REGEX.findAll(current).firstOrNull { m ->
-                val opIndex = m.range.first
-                opIndex > 0 && current[opIndex - 1] !in "(+-*/"
-            } ?: break
-
-            val opIndex = match.range.first
-            val op = match.groupValues[1]
-            val percentValue = match.groupValues[2]
-
-            // Find start of base expression A (stopping at unmatched '(' or start of string)
-            var baseStart = opIndex - 1
-            var depth = 0
-            while (baseStart >= 0) {
-                val ch = current[baseStart]
-                if (ch == ')') {
-                    depth++
-                } else if (ch == '(') {
-                    if (depth == 0) {
-                        baseStart++
-                        break
-                    }
-                    depth--
-                }
-                baseStart--
-            }
-            if (baseStart < 0) baseStart = 0
-
-            val baseExpr = current.substring(baseStart, opIndex)
-            if (baseExpr.isEmpty()) break
-
-            val replacement = "($baseExpr)*(1$op($percentValue/100.0))"
-            current = current.substring(0, baseStart) + replacement + current.substring(match.range.last + 1)
+    internal fun evaluateNormalized(normalizedExpr: String): EvalResult? {
+        if (normalizedExpr.isBlank()) return null
+        val parser = BigDecimalExprParser(normalizedExpr)
+        val value = parser.parseFull() ?: return null
+        if (value.abs() >= MAX_MAGNITUDE) {
+            return null
         }
-
-        // Convert any remaining standalone or multiplicative percentages (e.g. 200*10% or 50%)
-        return STANDALONE_PERCENT_REGEX.replace(current, "($1/100.0)")
+        return formatEvalResult(value)
     }
 
-    private fun formatEvalResult(value: Double): EvalResult {
-        val rounded = BigDecimal.valueOf(value)
+    private fun formatEvalResult(value: BigDecimal): EvalResult {
+        val rounded = value
             .setScale(2, RoundingMode.HALF_UP)
             .stripTrailingZeros()
         val cleanValue = if (rounded.compareTo(BigDecimal.ZERO) == 0) BigDecimal.ZERO else rounded
@@ -395,5 +291,148 @@ object MathEvaluator {
             formatted = formatter.format(cleanValue),
             rawNumber = cleanValue.toPlainString()
         )
+    }
+
+    /**
+     * Exact [BigDecimal] recursive-descent evaluator with commercial percentage semantics:
+     * - `A + P%` = `A * (1 + P/100)`
+     * - `A - P%` = `A * (1 - P/100)`
+     * - `A * P%` = `A * (P/100)`
+     * - `A / P%` = `A / (P/100)`
+     */
+    private class BigDecimalExprParser(private val expr: String) {
+        private var pos = 0
+
+        private data class TermValue(val value: BigDecimal, val isBarePercent: Boolean)
+
+        fun parseFull(): BigDecimal? {
+            return try {
+                skipWhitespace()
+                val result = parseAddSub()
+                skipWhitespace()
+                if (pos != expr.length) null else result
+            } catch (_: Throwable) {
+                null
+            }
+        }
+
+        private fun parseAddSub(): BigDecimal {
+            val first = parseMulDiv()
+            var acc = if (first.isBarePercent) first.value.divide(HUNDRED, DECIMAL_MC) else first.value
+
+            while (true) {
+                skipWhitespace()
+                val op = peek()
+                if (op != '+' && op != '-') break
+                pos++
+                val rhs = parseMulDiv()
+                acc = if (rhs.isBarePercent) {
+                    val ratio = rhs.value.divide(HUNDRED, DECIMAL_MC)
+                    val factor = if (op == '+') BigDecimal.ONE.add(ratio, DECIMAL_MC)
+                    else BigDecimal.ONE.subtract(ratio, DECIMAL_MC)
+                    acc.multiply(factor, DECIMAL_MC)
+                } else {
+                    if (op == '+') acc.add(rhs.value, DECIMAL_MC)
+                    else acc.subtract(rhs.value, DECIMAL_MC)
+                }
+            }
+            return acc
+        }
+
+        private fun parseMulDiv(): TermValue {
+            val first = parseUnary()
+            skipWhitespace()
+            val nextOp = peek()
+            if (nextOp != '*' && nextOp != '/') {
+                return first
+            }
+
+            var acc = if (first.isBarePercent) first.value.divide(HUNDRED, DECIMAL_MC) else first.value
+            while (true) {
+                skipWhitespace()
+                val op = peek()
+                if (op != '*' && op != '/') break
+                pos++
+                val rhs = parseUnary()
+                val rhsVal = if (rhs.isBarePercent) rhs.value.divide(HUNDRED, DECIMAL_MC) else rhs.value
+                acc = if (op == '*') {
+                    acc.multiply(rhsVal, DECIMAL_MC)
+                } else {
+                    if (rhsVal.compareTo(BigDecimal.ZERO) == 0) {
+                        throw ArithmeticException("Division by zero")
+                    }
+                    acc.divide(rhsVal, DECIMAL_MC)
+                }
+            }
+            return TermValue(acc, isBarePercent = false)
+        }
+
+        private fun parseUnary(): TermValue {
+            skipWhitespace()
+            return when (peek()) {
+                '+' -> {
+                    pos++
+                    parseUnary()
+                }
+                '-' -> {
+                    pos++
+                    val u = parseUnary()
+                    TermValue(u.value.negate(), u.isBarePercent)
+                }
+                else -> parsePostfix()
+            }
+        }
+
+        private fun parsePostfix(): TermValue {
+            val base = parsePrimary()
+            skipWhitespace()
+            return if (peek() == '%') {
+                pos++
+                TermValue(base.value, isBarePercent = true)
+            } else {
+                base
+            }
+        }
+
+        private fun parsePrimary(): TermValue {
+            skipWhitespace()
+            if (peek() == '(') {
+                pos++
+                val inner = parseAddSub()
+                skipWhitespace()
+                if (peek() != ')') {
+                    throw IllegalArgumentException("Unclosed parenthesis")
+                }
+                pos++
+                return TermValue(inner, isBarePercent = false)
+            }
+
+            val start = pos
+            var hasDot = false
+            while (pos < expr.length) {
+                val c = expr[pos]
+                if (c.isDigit()) {
+                    pos++
+                } else if (c == '.' && !hasDot) {
+                    hasDot = true
+                    pos++
+                } else {
+                    break
+                }
+            }
+            if (pos == start || (pos == start + 1 && expr[start] == '.')) {
+                throw IllegalArgumentException("Expected number at position $start")
+            }
+            val numStr = expr.substring(start, pos)
+            return TermValue(BigDecimal(numStr), isBarePercent = false)
+        }
+
+        private fun peek(): Char = if (pos < expr.length) expr[pos] else '\u0000'
+
+        private fun skipWhitespace() {
+            while (pos < expr.length && expr[pos].isWhitespace()) {
+                pos++
+            }
+        }
     }
 }

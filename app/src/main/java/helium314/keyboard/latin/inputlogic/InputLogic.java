@@ -92,6 +92,7 @@ import java.util.concurrent.TimeUnit;
 public final class InputLogic {
     private static final String TAG = InputLogic.class.getSimpleName();
     private static final char INLINE_EMOJI_SEARCH_MARKER = ':';
+    private static final int MATH_EVAL_LOOKBEHIND = 160;
     private static final int MATH_LIVE_RECALC_LOOKBEHIND = 160;
     private static final int MATH_LIVE_RECALC_LOOKAHEAD = 160;
     private static final int[] EMPTY_CODE_POINTS = new int[0];
@@ -1404,7 +1405,7 @@ public final class InputLogic {
 
             final CharSequence textBeforeEquals =
                     (codePoint == '=' && isMathEvalAllowed(settingsValues))
-                            ? mConnection.getTextBeforeCursor(50, 0)
+                            ? mConnection.getTextBeforeCursor(MATH_EVAL_LOOKBEHIND, 0)
                             : null;
 
             mConnection.commitCodePoint(codePoint);
