@@ -89,6 +89,8 @@
     <string name="settings_item_clipboard_summary_off">Clipboard history is off</string>
     <string name="settings_item_shortcuts_learned_title">Personal Dictionary &amp; Shortcuts</string>
     <string name="settings_item_shortcuts_learned_summary">Custom words and text expansion shortcuts</string>
+    <string name="settings_item_auto_expand_shortcuts_title">Auto-expand shortcuts on Space</string>
+    <string name="settings_item_auto_expand_shortcuts_summary">Automatically expand personal dictionary shortcuts on Space or punctuation (1 Backspace to undo)</string>
     <string name="settings_item_backup_summary">Export or import settings, dictionary &amp; learned typos (excludes API Key)</string>
     <string name="settings_item_about_title">About KeyVN</string>
     <string name="settings_item_advanced_title">Advanced Settings</string>

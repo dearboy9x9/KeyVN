@@ -76,6 +76,14 @@ fun createPreferencesSettings(context: Context) = listOf(
     Setting(context, Settings.PREF_MATH_EVAL_ENABLED, R.string.math_eval_title, R.string.math_eval_summary) {
         SwitchPreference(it, Defaults.PREF_MATH_EVAL_ENABLED)
     },
+    Setting(
+        context,
+        Settings.PREF_AUTO_EXPAND_PERSONAL_SHORTCUTS,
+        R.string.settings_item_auto_expand_shortcuts_title,
+        R.string.settings_item_auto_expand_shortcuts_summary,
+    ) {
+        SwitchPreference(it, Defaults.PREF_AUTO_EXPAND_PERSONAL_SHORTCUTS)
+    },
     Setting(context, Settings.PREF_SAVE_SUBTYPE_PER_APP, R.string.save_subtype_per_app) {
         SwitchPreference(it, Defaults.PREF_SAVE_SUBTYPE_PER_APP)
     },

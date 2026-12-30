@@ -40,6 +40,7 @@ import helium314.keyboard.latin.common.LocaleUtils.localizedDisplayName
 import helium314.keyboard.settings.DropDownField
 import helium314.keyboard.settings.SearchScreen
 import helium314.keyboard.settings.dialogs.ThreeButtonAlertDialog
+import helium314.keyboard.viettelex.PersonalShortcutExpander
 import java.util.Locale
 
 @Composable
@@ -108,6 +109,7 @@ private fun EditWordDialog(word: Word, locale: Locale?, onDismissRequest: () -> 
             deleteWord(word, locale, ctx.contentResolver)
             val saveWeight = newWord.weight ?: WEIGHT_FOR_USER_DICTIONARY_ADDS
             UserDictionary.Words.addWord(ctx, newWord.word, saveWeight, newWord.shortcut, newLocale)
+            PersonalShortcutExpander.markDirtyAndReloadAsync(ctx)
         }
     }
     ThreeButtonAlertDialog(
@@ -118,6 +120,7 @@ private fun EditWordDialog(word: Word, locale: Locale?, onDismissRequest: () -> 
         neutralButtonText = stringResource(R.string.delete),
         onNeutral = {
             deleteWord(word, locale, ctx.contentResolver) // delete the originally selected word
+            PersonalShortcutExpander.markDirtyAndReloadAsync(ctx)
             onDismissRequest()
         },
         title = {

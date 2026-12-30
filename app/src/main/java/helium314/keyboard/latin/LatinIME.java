@@ -641,6 +641,7 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void onDestroy() {
+        helium314.keyboard.viettelex.VietTelexHooks.onDestroy();
         mClipboardHistoryManager.onDestroy();
         mDictionaryFacilitator.closeDictionaries();
         mSettings.onDestroy();
@@ -1034,6 +1035,7 @@ public class LatinIME extends InputMethodService implements
 
     void onStartInputViewInternal(EditorInfo editorInfo, boolean restarting) {
         super.onStartInputView(editorInfo, restarting);
+        helium314.keyboard.viettelex.VietTelexHooks.onStartInputView(this);
         mHandler.cancelLiveMathRecalc();
 
         setGestureDataGatheringMode(editorInfo, restarting);

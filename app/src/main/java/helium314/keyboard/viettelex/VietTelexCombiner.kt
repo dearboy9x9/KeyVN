@@ -71,6 +71,33 @@ class VietTelexCombiner : Combiner {
             return pendingSeedWord
         }
 
+    /** Non-mutating peek of what [commitBoundary] auto-restore would produce for the current word. */
+    fun peekAutoRestoredText(): String? {
+        if (engine.isEmpty) return null
+        val autoRestore = VietTelexSettings.current?.autoRestore ?: true
+        val tail = engine.peekCommitText(autoRestore)
+        return if (committedPrefix.isEmpty()) tail else committedPrefix.toString() + tail
+    }
+
+    /** Clears composing and slip/reopen state when a personal shortcut takes over the commit. */
+    fun clearOnShortcutExpand() {
+        if (!engine.isEmpty) {
+            engine.commitText(false)
+        }
+        engine.forgetLastCommit()
+        committedPrefix.setLength(0)
+        pendingSeedWord = null
+        boundaryCommittedWord = null
+        isResumedLocked = false
+        cursorAtWordEnd = true
+        lastSlipFix = null
+        lastRetroBigramFix = null
+        pendingSlipUndo = null
+        lastCommittedWord = null
+        lastCommittedRaw = null
+        personalLearnState = null
+    }
+
     override fun processEvent(previousEvents: ArrayList<Event>?, event: Event): Event {
         val sv = Settings.getValues()
         val vs = VietTelexSettings.current

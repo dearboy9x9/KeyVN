@@ -207,4 +207,5 @@ object Defaults {
     const val PREF_AI_API_KEY = ""
     const val PREF_AI_MODEL = "gemini-3.5-flash-lite"
     const val PREF_DOUBLE_SPACE_AI_PROOFREAD = false
+    const val PREF_AUTO_EXPAND_PERSONAL_SHORTCUTS = true
 }

@@ -31,6 +31,7 @@ import helium314.keyboard.latin.utils.BackgroundGatheringCache
 import helium314.keyboard.latin.utils.TextAtCursor
 import helium314.keyboard.latin.utils.WordData
 import helium314.keyboard.latin.utils.useBackgroundGathering
+import helium314.keyboard.viettelex.PersonalShortcutExpander
 import helium314.keyboard.viettelex.VietTelexHooks
 import java.util.Locale
 import kotlin.math.max
@@ -126,7 +127,28 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
             keyboard,
         )
 
-        val (allowsToBeAutoCorrected, rawHasAutoCorrection) = if (usedSoftVietSuggestions) {
+        val personalShortcutPreview = PersonalShortcutExpander.resolveSuggestionPreview(
+            wordComposer,
+            mDictionaryFacilitator.currentLocale,
+            Settings.getValues(),
+        )
+        if (personalShortcutPreview != null) {
+            suggestionsContainer.removeAll { it.word == personalShortcutPreview.expandedText }
+            suggestionsContainer.add(
+                0,
+                SuggestedWordInfo(
+                    personalShortcutPreview.expandedText,
+                    "",
+                    SuggestedWordInfo.MAX_SCORE - 1,
+                    SuggestedWordInfo.KIND_SHORTCUT,
+                    Dictionary.DICTIONARY_USER_TYPED,
+                    SuggestedWordInfo.NOT_AN_INDEX,
+                    SuggestedWordInfo.NOT_A_CONFIDENCE,
+                )
+            )
+        }
+
+        val (allowsToBeAutoCorrected, rawHasAutoCorrection) = if (usedSoftVietSuggestions || personalShortcutPreview != null) {
             false to false
         } else {
             shouldBeAutoCorrected(

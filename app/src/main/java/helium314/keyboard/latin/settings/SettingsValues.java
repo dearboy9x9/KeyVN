@@ -162,6 +162,7 @@ public class SettingsValues {
     public final boolean mLongPressSymbolsForNumpad;
     public final boolean mMathEvalEnabled;
     public final boolean mDoubleSpaceAiProofread;
+    public final boolean mAutoExpandPersonalShortcuts;
 
     // From the input box
     @NonNull
@@ -349,6 +350,7 @@ public class SettingsValues {
         mMathEvalEnabled = prefs.getBoolean(Settings.PREF_MATH_EVAL_ENABLED, Defaults.PREF_MATH_EVAL_ENABLED);
         mDoubleSpaceAiProofread = prefs.getBoolean(Settings.PREF_DOUBLE_SPACE_AI_PROOFREAD, Defaults.PREF_DOUBLE_SPACE_AI_PROOFREAD)
                 && !mInputAttributes.mIsPasswordField;
+        mAutoExpandPersonalShortcuts = prefs.getBoolean(Settings.PREF_AUTO_EXPAND_PERSONAL_SHORTCUTS, Defaults.PREF_AUTO_EXPAND_PERSONAL_SHORTCUTS);
     }
 
     public boolean needsToLookupSuggestions() {

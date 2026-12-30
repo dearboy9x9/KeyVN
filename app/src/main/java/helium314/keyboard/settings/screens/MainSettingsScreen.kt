@@ -344,6 +344,13 @@ private fun ClipboardDictionaryGroupCard(
         retentionMinutes > 120 -> stringResource(R.string.settings_item_clipboard_summary_unlimited)
         else -> stringResource(R.string.settings_item_clipboard_summary_minutes, retentionMinutes)
     }
+    val storedAutoExpand = prefs.getBoolean(
+        Settings.PREF_AUTO_EXPAND_PERSONAL_SHORTCUTS,
+        Defaults.PREF_AUTO_EXPAND_PERSONAL_SHORTCUTS,
+    )
+    var autoExpandShortcuts by remember(storedAutoExpand) {
+        mutableStateOf(storedAutoExpand)
+    }
 
     KeyVnSectionHeader(stringResource(R.string.settings_group_clipboard_dictionary))
     KeyVnCard {
@@ -361,6 +368,17 @@ private fun ClipboardDictionaryGroupCard(
             iconRes = R.drawable.ic_dictionary,
             onClick = onClickPersonalDictionaries,
             trailing = { NextScreenIcon() },
+        )
+        KeyVnCardDivider()
+        KeyVnSwitchRow(
+            title = stringResource(R.string.settings_item_auto_expand_shortcuts_title),
+            subtitle = stringResource(R.string.settings_item_auto_expand_shortcuts_summary),
+            iconRes = R.drawable.ic_autocorrect,
+            checked = autoExpandShortcuts,
+            onCheckedChange = { checked ->
+                autoExpandShortcuts = checked
+                prefs.edit { putBoolean(Settings.PREF_AUTO_EXPAND_PERSONAL_SHORTCUTS, checked) }
+            },
         )
     }
 }

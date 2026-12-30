@@ -80,6 +80,8 @@
     <string name="settings_item_clipboard_summary_off">Lịch sử Clipboard đang tắt</string>
     <string name="settings_item_shortcuts_learned_title">Từ điển cá nhân &amp; Gõ tắt</string>
     <string name="settings_item_shortcuts_learned_summary">Quản lý từ tùy chỉnh và cụm gõ tắt cá nhân</string>
+    <string name="settings_item_auto_expand_shortcuts_title">Tự bung phím tắt khi nhấn Cách</string>
+    <string name="settings_item_auto_expand_shortcuts_summary">Tự động thay thế cụm gõ tắt cá nhân khi nhấn Cách hoặc dấu câu (1 phím Xóa để hoàn tác)</string>
     <string name="settings_item_backup_summary">Xuất / nhập cài đặt, từ điển &amp; từ đã học (không gồm API Key)</string>
     <string name="settings_item_about_title">Về KeyVN</string>
     <string name="settings_item_advanced_title">Cài đặt nâng cao</string>

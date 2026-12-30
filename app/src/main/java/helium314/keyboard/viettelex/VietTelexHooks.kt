@@ -32,13 +32,33 @@ object VietTelexHooks {
 
     // ---- LatinIME ----
 
-    /** Called from LatinIME.onCreate: lexicon asset access, preference snapshot, and async Bigram preload. */
+    /** Called from LatinIME.onCreate: lexicon asset access, preference snapshot, async Bigram & shortcut preload. */
     @JvmStatic
     fun onCreate(context: Context) {
         val assets = context.applicationContext.assets
         KeyboardData.install { name -> runCatching { assets.open(name) }.getOrNull() }
         VietTelexSettings.install(context)
         VietBigramDictionary.preloadAsync(context)
+        PersonalShortcutExpander.install(context)
+    }
+
+    /** Called from LatinIME.onStartInputViewInternal to refresh personal shortcuts asynchronously if needed. */
+    @JvmStatic
+    fun onStartInputView(context: Context) {
+        PersonalShortcutExpander.refreshIfNeeded(context)
+    }
+
+    /** Called from LatinIME.onDestroy to unregister observers cleanly. */
+    @JvmStatic
+    fun onDestroy() {
+        PersonalShortcutExpander.uninstall()
+    }
+
+    /** Clears pending VietTelex state when a personal shortcut takes over the word commit. */
+    @JvmStatic
+    fun clearOnShortcutExpand(wordComposer: WordComposer) {
+        wordComposer.vietTelexCombiner?.clearOnShortcutExpand()
+        wordComposer.inputPointers?.reset()
     }
 
     // ---- InputLogic ----

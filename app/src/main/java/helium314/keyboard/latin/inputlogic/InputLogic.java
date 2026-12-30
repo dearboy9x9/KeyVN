@@ -77,6 +77,7 @@ import helium314.keyboard.latin.utils.StatsUtils;
 import helium314.keyboard.latin.utils.TextAtCursor;
 import helium314.keyboard.latin.utils.TextPlacement;
 import helium314.keyboard.latin.utils.TimestampKt;
+import helium314.keyboard.viettelex.PersonalShortcutExpander;
 import helium314.keyboard.viettelex.VietTelexHooks;
 
 import java.util.ArrayList;
@@ -136,6 +137,7 @@ public final class InputLogic {
 
     private boolean mJustRevertedACommit = false;
     private boolean mJustEvaluatedMathEquals = false;
+    @Nullable private PersonalShortcutExpander.PendingShortcutUndo mPendingShortcutUndo = null;
 
     private long mCursorMoveExpectedUntil = 0L;
 
@@ -176,6 +178,7 @@ public final class InputLogic {
         }
         mWordComposer.restartCombining(VietTelexHooks.combiningSpecFor(combiningSpec, settingsValues));
         VietTelexHooks.resetContext(mWordComposer);
+        mPendingShortcutUndo = null;
         resetComposingState(true /* alsoResetLastComposedWord */);
         mDeleteCount = 0;
         mSpaceState = SpaceState.NONE;
@@ -224,6 +227,7 @@ public final class InputLogic {
      */
     public void finishInput() {
         mLatinIME.mHandler.cancelLiveMathRecalc();
+        mPendingShortcutUndo = null;
         if (mWordComposer.isComposingWord()) {
             VietTelexHooks.recordPendingPersonalLearnFromComposing(mWordComposer, mLatinIME);
             mConnection.finishComposingText();
@@ -246,6 +250,7 @@ public final class InputLogic {
      */
     public InputTransaction onTextInput(SettingsValues settingsValues, Event event, CapsMode keyboardCapsMode, LatinIME.UIHandler handler) {
         VietTelexHooks.clearPendingSlipUndo(mWordComposer);
+        mPendingShortcutUndo = null;
         String rawText = event.getTextToCommit().toString();
         InputTransaction inputTransaction = new InputTransaction(settingsValues, event,
                 SystemClock.uptimeMillis(), mSpaceState,
@@ -373,6 +378,7 @@ public final class InputLogic {
             CapsMode keyboardCapsMode, LatinIME.UIHandler handler) {
         VietTelexHooks.recordPersonalLearnOnSuggestionPick(mWordComposer, suggestionInfo.getWord(), mLatinIME);
         VietTelexHooks.clearPendingSlipUndo(mWordComposer);
+        mPendingShortcutUndo = null;
         if (isInlineEmojiSearchAction()) {
             deleteTextReplacedByEmoji();
         }
@@ -579,6 +585,13 @@ public final class InputLogic {
             BackgroundGatheringCache.INSTANCE.onEditWord(mWordComposer.getTypedWord());
 
         mConnection.beginBatchEdit();
+        final int incomingKeyCode = event.getKeyCode();
+        if (incomingKeyCode != KeyCode.DELETE && incomingKeyCode != KeyCode.DELETE_WORD
+                && incomingKeyCode != KeyCode.SHIFT && incomingKeyCode != KeyCode.CAPS_LOCK
+                && incomingKeyCode != KeyCode.ALPHA && incomingKeyCode != KeyCode.SYMBOL
+                && incomingKeyCode != KeyCode.SYMBOL_ALPHA) {
+            mPendingShortcutUndo = null;
+        }
         final int vietTelexAction = VietTelexHooks.beforeCodeInput(mWordComposer, mConnection, mSpaceState, settingsValues, event);
         if (vietTelexAction == VietTelexHooks.ACTION_UNLEARN_AND_RESET) {
             unlearnWord(mWordComposer.getTypedWord(), settingsValues, DictionaryFacilitator.UnlearnEvent.BACKSPACE);
@@ -1278,17 +1291,28 @@ public final class InputLogic {
                     mConnection.getExpectedSelectionEnd(), true /* clearSuggestionStrip */);
         }
         // isComposingWord() may have changed since we stored wasComposing
+        PersonalShortcutExpander.ShortcutMatch expandedShortcutMatch = null;
         if (mWordComposer.isComposingWord()) {
-            VietTelexHooks.finishBoundary(mWordComposer, mConnection, settingsValues, true, Constants.CODE_SPACE == codePoint,
-                    KeyboardSwitcher.getInstance().getKeyboard());
-            if (settingsValues.mAutoCorrectEnabled && ! isInlineEmojiSearchAction()
-                    && !VietTelexHooks.hasPendingSlipFix(mWordComposer)) {
+            expandedShortcutMatch = PersonalShortcutExpander.resolveForWordComposer(
+                    mWordComposer, settingsValues.mLocale, settingsValues, codePoint, isInlineEmojiSearchAction());
+            if (expandedShortcutMatch != null) {
+                VietTelexHooks.clearOnShortcutExpand(mWordComposer);
                 final String separator = shouldAvoidSendingCode ? LastComposedWord.NOT_A_SEPARATOR
                         : StringUtils.newSingleCodePointString(codePoint);
-                commitCurrentAutoCorrection(settingsValues, separator, handler);
-                inputTransaction.setDidAutoCorrect();
+                commitChosenWord(settingsValues, expandedShortcutMatch.getExpandedText(), null,
+                        LastComposedWord.COMMIT_TYPE_DECIDED_WORD, separator);
             } else {
-                commitTyped(settingsValues, StringUtils.newSingleCodePointString(codePoint));
+                VietTelexHooks.finishBoundary(mWordComposer, mConnection, settingsValues, true, Constants.CODE_SPACE == codePoint,
+                        KeyboardSwitcher.getInstance().getKeyboard());
+                if (settingsValues.mAutoCorrectEnabled && ! isInlineEmojiSearchAction()
+                        && !VietTelexHooks.hasPendingSlipFix(mWordComposer)) {
+                    final String separator = shouldAvoidSendingCode ? LastComposedWord.NOT_A_SEPARATOR
+                            : StringUtils.newSingleCodePointString(codePoint);
+                    commitCurrentAutoCorrection(settingsValues, separator, handler);
+                    inputTransaction.setDidAutoCorrect();
+                } else {
+                    commitTyped(settingsValues, StringUtils.newSingleCodePointString(codePoint));
+                }
             }
         }
 
@@ -1395,8 +1419,18 @@ public final class InputLogic {
             }
         }
 
-        VietTelexHooks.noteBoundaryCharacter(mWordComposer, codePoint, mConnection);
-        VietTelexHooks.recordSlipFixAfterSeparator(mWordComposer, codePoint, mConnection, mLatinIME);
+        if (expandedShortcutMatch != null) {
+            final String committedSep = shouldAvoidSendingCode ? "" : StringUtils.newSingleCodePointString(codePoint);
+            mPendingShortcutUndo = new PersonalShortcutExpander.PendingShortcutUndo(
+                    expandedShortcutMatch.getOriginalTyped(),
+                    expandedShortcutMatch.getExpandedText(),
+                    committedSep,
+                    mConnection.getExpectedSelectionEnd());
+            VietTelexHooks.clearPendingSlipUndo(mWordComposer);
+        } else {
+            VietTelexHooks.noteBoundaryCharacter(mWordComposer, codePoint, mConnection);
+            VietTelexHooks.recordSlipFixAfterSeparator(mWordComposer, codePoint, mConnection, mLatinIME);
+        }
 
         inputTransaction.requireShiftUpdate(InputTransaction.SHIFT_UPDATE_NOW);
     }
@@ -1465,6 +1499,12 @@ public final class InputLogic {
             return;
         }
         if (!deleteWord && !event.isKeyRepeat() && !mConnection.hasSelection()) {
+            if (tryUndoPersonalShortcutOnBackspace()) {
+                mLastComposedWord.deactivate();
+                mSpaceState = SpaceState.NONE;
+                inputTransaction.setRequiresUpdateSuggestions();
+                return;
+            }
             final VietTelexHooks.SlipUndoResult slipUndo =
                     VietTelexHooks.tryUndoSlipFixOnBackspace(mWordComposer, mConnection, mLatinIME);
             if (slipUndo != null && slipUndo.getUndone()) {
@@ -1477,6 +1517,8 @@ public final class InputLogic {
                 inputTransaction.setRequiresUpdateSuggestions();
                 return;
             }
+        } else {
+            mPendingShortcutUndo = null;
         }
         if (mLastComposedWord.canRevertCommit() && sv.mBackspaceRevertsAutocorrect) {
             String lastComposedWord = mLastComposedWord.mTypedWord;
@@ -2431,6 +2473,12 @@ public final class InputLogic {
     private void resetEntireInputStateOnSelectionUpdate(final int newSelStart, final int newSelEnd,
             final boolean clearSuggestionStrip) {
         final boolean shouldFinishComposition = mWordComposer.isComposingWord();
+        final PersonalShortcutExpander.PendingShortcutUndo pendingUndo = mPendingShortcutUndo;
+        if (pendingUndo == null || newSelStart != newSelEnd
+                || pendingUndo.getExpectedCursorEnd() < 0
+                || newSelEnd != pendingUndo.getExpectedCursorEnd()) {
+            mPendingShortcutUndo = null;
+        }
         VietTelexHooks.resetContextOnSelectionUpdate(mWordComposer, mConnection, newSelStart, newSelEnd, mLatinIME);
         resetComposingState(true /* alsoResetLastComposedWord */);
         if (clearSuggestionStrip) {
@@ -2442,12 +2490,30 @@ public final class InputLogic {
     private void resetEntireInputState(final int newSelStart, final int newSelEnd,
             final boolean clearSuggestionStrip) {
         final boolean shouldFinishComposition = mWordComposer.isComposingWord();
+        mPendingShortcutUndo = null;
         VietTelexHooks.resetContext(mWordComposer);
         resetComposingState(true /* alsoResetLastComposedWord */);
         if (clearSuggestionStrip) {
             mSuggestionStripViewAccessor.setNeutralSuggestionStrip();
         }
         mConnection.resetCachesUponCursorMoveAndReturnSuccess(newSelStart, newSelEnd, shouldFinishComposition);
+    }
+
+    private boolean tryUndoPersonalShortcutOnBackspace() {
+        final PersonalShortcutExpander.PendingShortcutUndo pending = mPendingShortcutUndo;
+        mPendingShortcutUndo = null;
+        if (pending == null || mConnection.hasSelection()) {
+            return false;
+        }
+        final String expected = pending.getExpandedWord() + pending.getSeparator();
+        final CharSequence before = mConnection.getTextBeforeCursor(expected.length(), 0);
+        if (before == null || !expected.contentEquals(before)) {
+            return false;
+        }
+        mConnection.deleteTextBeforeCursor(expected.length());
+        mConnection.commitText(pending.getOriginalWord(), 1);
+        VietTelexHooks.clearPendingSlipUndo(mWordComposer);
+        return true;
     }
 
     /**

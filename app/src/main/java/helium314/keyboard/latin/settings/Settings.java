@@ -205,6 +205,7 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
     public static final String PREF_AI_API_KEY = "ai_proofread_api_key";
     public static final String PREF_AI_MODEL = "ai_proofread_model";
     public static final String PREF_DOUBLE_SPACE_AI_PROOFREAD = "double_space_ai_proofread";
+    public static final String PREF_AUTO_EXPAND_PERSONAL_SHORTCUTS = "auto_expand_personal_shortcuts";
     public static final String PREF_SETTINGS_UI_LANGUAGE = "settings_ui_language";
 
     // Emoji
