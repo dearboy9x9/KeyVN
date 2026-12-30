@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -31,6 +32,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import helium314.keyboard.latin.utils.Theme
 import helium314.keyboard.latin.utils.previewDark
+import helium314.keyboard.settings.ui.KeyVnDesign
 
 @Composable
 fun ThreeButtonAlertDialog(
@@ -57,15 +59,15 @@ fun ThreeButtonAlertDialog(
             propagateMinConstraints = true
         ) {
             Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.surface,
-                contentColor = contentColorFor(MaterialTheme.colorScheme.surface),
+                shape = KeyVnDesign.CardShape,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                contentColor = contentColorFor(MaterialTheme.colorScheme.surfaceContainerLow),
             ) {
                 Column(modifier = Modifier.padding(
-                    start = if (reducePadding) 8.dp else 16.dp,
-                    end = if (reducePadding) 8.dp else 16.dp,
-                    top = if (reducePadding) 8.dp else 16.dp,
-                    bottom = if (reducePadding) 2.dp else 6.dp
+                    start = if (reducePadding) 12.dp else 20.dp,
+                    end = if (reducePadding) 12.dp else 20.dp,
+                    top = if (reducePadding) 12.dp else 20.dp,
+                    bottom = if (reducePadding) 6.dp else 12.dp
                 )) {
                     title?.let {
                         CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.titleMedium) {
@@ -95,14 +97,19 @@ fun ThreeButtonAlertDialog(
                     FlowRow(horizontalArrangement = Arrangement.End) {
                         if (neutralButtonText != null)
                             TextButton(
-                                onClick = onNeutral
+                                onClick = onNeutral,
+                                modifier = Modifier.heightIn(min = KeyVnDesign.MinTouchTarget),
                             ) { Text(neutralButtonText) }
                         Spacer(Modifier.weight(1f))
-                        TextButton(onClick = onDismissRequest) { Text(cancelButtonText) }
+                        TextButton(
+                            onClick = onDismissRequest,
+                            modifier = Modifier.heightIn(min = KeyVnDesign.MinTouchTarget),
+                        ) { Text(cancelButtonText) }
                         if (confirmButtonText != null)
                             TextButton(
                                 enabled = checkOk(),
                                 onClick = { onConfirmed(); onDismissRequest() },
+                                modifier = Modifier.heightIn(min = KeyVnDesign.MinTouchTarget),
                             ) { Text(confirmButtonText) }
                     }
                 }

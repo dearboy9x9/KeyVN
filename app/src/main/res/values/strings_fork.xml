@@ -19,8 +19,8 @@
     <string name="translate_swap_symbol" translatable="false">⇄</string>
     <string name="translate_close_symbol" translatable="false">✕</string>
     <string name="ai_proofread" tools:keep="@string/ai_proofread">AI Proofread</string>
-    <string name="settings_screen_ai_proofread">AI Proofread</string>
-    <string name="settings_screen_ai_proofread_summary">Gemini AI spelling &amp; context fix, offline Telex slip fixer</string>
+    <string name="settings_screen_ai_proofread">Gemini AI Assistant</string>
+    <string name="settings_screen_ai_proofread_summary">Gemini API Key, AI model &amp; double-space sentence proofread</string>
     <string name="settings_category_ai_proofread">AI Proofread (Gemini)</string>
     <string name="settings_category_offline_slip_fix">Offline Telex Slip Fix</string>
     <string name="ai_api_key_title">Gemini API Key</string>
@@ -56,6 +56,9 @@
     <string name="keypress_sound_profile_unified_standard">Soft unified (system standard)</string>
 
     <!-- KeyVN Consumer Settings & Live Preview -->
+    <string name="settings_ui_language_title">Settings language</string>
+    <string name="settings_ui_language_vi" translatable="false">Tiếng Việt</string>
+    <string name="settings_ui_language_en" translatable="false">English</string>
     <string name="keyvn_slogan">Minimalist Vietnamese &amp; AI Keyboard</string>
     <string name="settings_group_vietnamese_ai">Vietnamese Typing &amp; AI</string>
     <string name="settings_group_appearance_sound">Appearance &amp; Sound</string>
@@ -64,47 +67,69 @@
     <string name="settings_group_info_updates">Info &amp; Updates</string>
     <string name="settings_group_advanced">Advanced</string>
 
-    <string name="settings_item_telex_title">Telex &amp; Spelling Correction</string>
+    <string name="settings_item_telex_title">Telex &amp; Spelling</string>
     <string name="settings_item_telex_summary_fallback">Free tone marking, slip fix &amp; languages</string>
-    <string name="settings_item_ai_gemini_title">Gemini AI (API Key &amp; Proofread)</string>
+    <string name="settings_item_ai_gemini_title">Gemini AI Assistant</string>
     <string name="settings_item_ai_gemini_configured">API Key configured • Deep AI &amp; offline mode</string>
     <string name="settings_item_ai_gemini_offline">No API Key • Offline quick-fix active</string>
     <string name="settings_item_translate_title">6-Way Instant Translate</string>
-    <string name="settings_item_translate_summary">VI ⇄ EN ⇄ ZH on toolbar • Customize toolbar tools</string>
+    <string name="settings_item_translate_summary">VI ⇄ EN ⇄ ZH instant translate on toolbar</string>
     <string name="settings_item_theme_title">Light / Dark &amp; Theme</string>
     <string name="settings_item_theme_summary_auto">Auto Light/Dark • %1$s / %2$s</string>
     <string name="settings_item_theme_summary_fixed">Fixed theme • %1$s</string>
     <string name="settings_item_live_preview_title">Visual Keyboard Sizing</string>
-    <string name="settings_item_live_preview_summary">Height %1$d%% · Bottom %2$d%% · Live Preview</string>
-    <string name="settings_item_sound_haptics_title">Mechanical Sound &amp; Haptics</string>
+    <string name="settings_item_live_preview_summary">Height %1$d%% · Bottom %2$d dp · Live Preview</string>
+    <string name="settings_item_sound_haptics_title">Sound &amp; Haptics</string>
     <string name="settings_item_sound_haptics_summary">%1$s · Vibration: %2$s</string>
     <string name="settings_state_on">On</string>
     <string name="settings_state_off">Off</string>
-    <string name="settings_item_clipboard_title">Auto-clean &amp; Clipboard History</string>
+    <string name="settings_item_clipboard_title">Clipboard History</string>
     <string name="settings_item_clipboard_summary_minutes">Auto-clean after %1$d min</string>
     <string name="settings_item_clipboard_summary_unlimited">Enabled • No time limit</string>
     <string name="settings_item_clipboard_summary_off">Clipboard history is off</string>
-    <string name="settings_item_shortcuts_learned_title">Shortcuts &amp; Learned Words</string>
-    <string name="settings_item_shortcuts_learned_summary">Personal dictionary, text shortcuts &amp; typing memory</string>
+    <string name="settings_item_shortcuts_learned_title">Personal Dictionary &amp; Shortcuts</string>
+    <string name="settings_item_shortcuts_learned_summary">Custom words and text expansion shortcuts</string>
     <string name="settings_item_backup_summary">Export or import settings, dictionary &amp; learned typos (excludes API Key)</string>
+    <string name="settings_item_about_title">About KeyVN</string>
     <string name="settings_item_advanced_title">Advanced Settings</string>
-    <string name="settings_item_advanced_summary">Secondary layouts, system dictionaries, gestures, fine controls &amp; logs</string>
+    <string name="settings_item_advanced_summary">Secondary layouts, system dictionaries, toolbar, spacebar gestures &amp; logs</string>
 
     <!-- Sub-screen headings & links -->
     <string name="settings_screen_vietnamese_typing">Telex &amp; Spelling</string>
     <string name="settings_screen_sound_haptics">Sound &amp; Haptics</string>
-    <string name="settings_screen_clipboard_dictionary">Clipboard &amp; Dictionary</string>
+    <string name="settings_screen_clipboard_dictionary">Clipboard History</string>
+    <string name="settings_screen_translate">6-Way Instant Translate</string>
     <string name="settings_category_sound">Keypress Sound</string>
     <string name="settings_category_haptics">Vibration &amp; Feedback</string>
     <string name="settings_category_personal_words">Personal Dictionary &amp; Learning</string>
     <string name="settings_category_advanced_modules">Advanced Modules</string>
+    <string name="settings_category_space_advanced">Spacebar Gestures &amp; Advanced</string>
+    <string name="settings_advanced_toolbar_title">Advanced Toolbar</string>
+    <string name="settings_advanced_dictionaries_title">System Dictionaries</string>
+    <string name="settings_advanced_preferences_title">Other Input Preferences</string>
     <string name="settings_link_languages_title">Languages &amp; Keyboard Layouts</string>
     <string name="settings_link_text_correction_title">Full Text Correction Options</string>
     <string name="settings_link_more_preferences_title">More Input Preferences</string>
     <string name="settings_link_live_preview_cta">Open Live Keyboard Preview</string>
 
+    <!-- 6-Way Translate Settings -->
+    <string name="translate_settings_show_toolbar_title">Show Translate button on toolbar</string>
+    <string name="translate_settings_show_toolbar_summary">Quickly open the inline 6-way translate bar from the keyboard toolbar</string>
+    <string name="translate_settings_pin_toolbar_title">Pin Translate button on suggestion bar</string>
+    <string name="translate_settings_pin_toolbar_summary">Keep the Translate icon always visible for 1-tap access</string>
+    <string name="translate_settings_default_pair_section">Default translation pair</string>
+    <string name="translate_settings_source_label">From</string>
+    <string name="translate_settings_target_label">To</string>
+    <string name="translate_settings_swap_button">Swap direction</string>
+    <string name="translate_settings_lang_vi">Vietnamese</string>
+    <string name="translate_settings_lang_en">English</string>
+    <string name="translate_settings_lang_zh">Chinese</string>
+    <string name="translate_settings_guide_title">How 6-way translate works</string>
+    <string name="translate_settings_guide_body">Supports all 6 pairs between Vietnamese, English, and Chinese. Type directly in the translate bar or tap Translate Clipboard to translate copied text in 1 tap.</string>
+
     <!-- About & Legal -->
     <string name="about_version_badge">Version %1$s</string>
+    <string name="about_developer_unlock_hint">Tip: Tap the version badge 7 times to unlock diagnostic log.</string>
     <string name="about_github_subtitle">github.com/dearboy9x9/KeyVN</string>
     <string name="privacy_policy_title">Privacy Policy</string>
     <string name="privacy_policy_summary">100% local typing • No telemetry or tracking</string>
@@ -135,8 +160,10 @@
     <string name="live_preview_shape_rounded">Rounded</string>
     <string name="live_preview_shape_flat">Borderless</string>
     <string name="live_preview_metric_pct_dp">%1$d%% · ~%2$d dp</string>
+    <string name="live_preview_metric_dp">%1$d dp</string>
     <string name="live_preview_metric_pct">%1$d%%</string>
-    <string name="live_preview_reset">Reset default</string>
+    <string name="live_preview_reset">Reset to default</string>
+    <string name="live_preview_reset_short">Reset</string>
     <string name="live_preview_cancel">Cancel</string>
     <string name="live_preview_save">Save</string>
     <string name="live_preview_saved_toast">Keyboard size settings saved</string>

@@ -36,6 +36,7 @@ import helium314.keyboard.settings.screens.SoundAndHapticsScreen
 import helium314.keyboard.settings.screens.SubtypeScreen
 import helium314.keyboard.settings.screens.TextCorrectionScreen
 import helium314.keyboard.settings.screens.ToolbarScreen
+import helium314.keyboard.settings.screens.TranslateSettingsScreen
 import helium314.keyboard.settings.screens.VietnameseTypingScreen
 import helium314.keyboard.settings.screens.gesturedata.GestureDataScreen
 import helium314.keyboard.settings.screens.gesturedata.ReviewScreen
@@ -75,7 +76,7 @@ fun SettingsNavHost(
                 onClickAiProofread = { navController.navigate(SettingsDestination.AiProofread) },
                 onClickVietnameseTyping = { navController.navigate(SettingsDestination.VietnameseTyping) },
                 onClickSoundAndHaptics = { navController.navigate(SettingsDestination.SoundAndHaptics) },
-                onClickToolbar = { navController.navigate(SettingsDestination.Toolbar) },
+                onClickTranslate = { navController.navigate(SettingsDestination.TranslateSettings) },
                 onClickClipboardAndDictionary = { navController.navigate(SettingsDestination.ClipboardAndDictionary) },
                 onClickPersonalDictionaries = { navController.navigate(SettingsDestination.PersonalDictionaries) },
                 onClickLivePreview = { navController.navigate(SettingsDestination.KeyboardLivePreview) },
@@ -91,20 +92,16 @@ fun SettingsNavHost(
             VietnameseTypingScreen(
                 onClickBack = ::goBack,
                 onClickLanguages = { navController.navigate(SettingsDestination.Languages) },
-                onClickTextCorrection = { navController.navigate(SettingsDestination.TextCorrection) },
             )
+        }
+        composable(SettingsDestination.TranslateSettings) {
+            TranslateSettingsScreen(onClickBack = ::goBack)
         }
         composable(SettingsDestination.SoundAndHaptics) {
-            SoundAndHapticsScreen(
-                onClickBack = ::goBack,
-                onClickMorePreferences = { navController.navigate(SettingsDestination.Preferences) },
-            )
+            SoundAndHapticsScreen(onClickBack = ::goBack)
         }
         composable(SettingsDestination.ClipboardAndDictionary) {
-            ClipboardAndDictionaryScreen(
-                onClickBack = ::goBack,
-                onClickPersonalDictionaries = { navController.navigate(SettingsDestination.PersonalDictionaries) },
-            )
+            ClipboardAndDictionaryScreen(onClickBack = ::goBack)
         }
         composable(SettingsDestination.About) {
             AboutScreen(onClickBack = ::goBack)
@@ -176,6 +173,7 @@ object SettingsDestination {
     const val Settings = "settings"
     const val KeyboardLivePreview = "keyboard_live_preview"
     const val VietnameseTyping = "vietnamese_typing"
+    const val TranslateSettings = "translate_settings"
     const val SoundAndHaptics = "sound_and_haptics"
     const val ClipboardAndDictionary = "clipboard_and_dictionary"
     const val About = "about"

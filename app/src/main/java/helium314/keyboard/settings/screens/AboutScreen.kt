@@ -124,6 +124,7 @@ fun AboutScreen(
                 verticalArrangement = Arrangement.spacedBy(KeyVnDesign.Space16),
             ) {
                 AboutBrandCard(
+                    logUnlocked = logUnlocked,
                     onTapVersion = {
                         if (logUnlocked) return@AboutBrandCard
                         versionTapCount++
@@ -167,6 +168,7 @@ fun AboutScreen(
 
 @Composable
 private fun AboutBrandCard(
+    logUnlocked: Boolean,
     onTapVersion: () -> Unit,
 ) {
     val cleanVersion = remember { UpdateChecker.normalizeDisplayVersion(BuildConfig.VERSION_NAME) }
@@ -219,6 +221,13 @@ private fun AboutBrandCard(
                         )
                     }
                 }
+                if (!logUnlocked) {
+                    Text(
+                        text = stringResource(R.string.about_developer_unlock_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
@@ -231,8 +240,6 @@ private fun AboutLinksCard(
 ) {
     val ctx = LocalContext.current
     KeyVnCard {
-        CheckForUpdatesCardRow()
-        KeyVnCardDivider()
         KeyVnSettingsRow(
             title = stringResource(R.string.about_github_link),
             subtitle = stringResource(R.string.about_github_subtitle),

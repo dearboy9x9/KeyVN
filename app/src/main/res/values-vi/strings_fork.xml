@@ -14,8 +14,8 @@
     <string name="translate_swap_desc">Đảo chiều ngôn ngữ</string>
     <string name="translate_close_desc">Đóng thanh dịch</string>
     <string name="ai_proofread">AI Sửa chính tả</string>
-    <string name="settings_screen_ai_proofread">AI Sửa chính tả</string>
-    <string name="settings_screen_ai_proofread_summary">Sửa chính tả &amp; ngữ cảnh bằng Gemini AI, vá trượt phím Telex</string>
+    <string name="settings_screen_ai_proofread">Trợ lý AI Gemini</string>
+    <string name="settings_screen_ai_proofread_summary">Gemini API Key, mô hình AI &amp; nhấn đúp Space sửa câu</string>
     <string name="settings_category_ai_proofread">AI Sửa chính tả (Gemini)</string>
     <string name="settings_category_offline_slip_fix">Vá trượt phím Telex ngoại tuyến</string>
     <string name="ai_api_key_title">Gemini API Key</string>
@@ -26,9 +26,9 @@
     <string name="ai_test_connection_summary">Gửi câu mẫu \"À vieetws nó không tuej động\" để xác nhận API Key</string>
     <string name="ai_test_connection_testing">Đang kiểm tra kết nối…</string>
     <string name="ai_test_connection_success">✓ Kết nối thành công! Kết quả: %1$s</string>
-    <string name="ai_model_title">Model AI</string>
+    <string name="ai_model_title">Mô hình AI</string>
     <string name="ai_model_flash_lite">gemini-3.5-flash-lite (Nhanh nhất - Khuyên dùng)</string>
-    <string name="ai_double_space_title">Bấm Space 2 lần để AI sửa cả câu</string>
+    <string name="ai_double_space_title">Nhấn đúp Space sửa câu bằng AI</string>
     <string name="ai_double_space_summary">Khi bật sẽ thay thế chèn dấu chấm bằng 2 lần Space. Dùng Gemini AI khi có mạng &amp; API Key, tự động chuyển sang sửa nhanh ngoại tuyến khi mất mạng hoặc chưa nhập Key (câu từ 2 từ trở lên).</string>
     <string name="ai_proofread_no_api_key">Chưa nhập Gemini API Key (vào Cài đặt → AI Sửa chính tả)</string>
     <string name="ai_proofread_loading">✨ Đang sửa chính tả…</string>
@@ -49,55 +49,78 @@
     <string name="keypress_sound_profile_unified_standard">Êm đồng bộ theo phím chữ</string>
 
     <!-- Giao diện Cài đặt phổ thông & Xem trước trực tiếp KeyVN -->
+    <string name="settings_ui_language_title">Ngôn ngữ cài đặt</string>
     <string name="keyvn_slogan">Bàn phím Tiếng Việt tối giản &amp; AI</string>
     <string name="settings_group_vietnamese_ai">Gõ tiếng Việt &amp; AI</string>
     <string name="settings_group_appearance_sound">Giao diện &amp; Âm thanh</string>
-    <string name="settings_group_clipboard_dictionary">Clipboard &amp; Từ điển cá nhân</string>
+    <string name="settings_group_clipboard_dictionary">Clipboard &amp; Từ điển</string>
     <string name="settings_group_backup_restore">Sao lưu &amp; Khôi phục</string>
     <string name="settings_group_info_updates">Thông tin &amp; Cập nhật</string>
     <string name="settings_group_advanced">Nâng cao</string>
 
-    <string name="settings_item_telex_title">Telex &amp; Sửa lỗi chính tả</string>
-    <string name="settings_item_telex_summary_fallback">Bỏ dấu tự do, vá trượt phím &amp; ngôn ngữ gõ</string>
-    <string name="settings_item_ai_gemini_title">AI Gemini (API Key &amp; Sửa câu)</string>
+    <string name="settings_item_telex_title">Gõ Telex &amp; Sửa lỗi</string>
+    <string name="settings_item_telex_summary_fallback">Bỏ dấu tự do, tự sửa trượt phím &amp; ngôn ngữ gõ</string>
+    <string name="settings_item_ai_gemini_title">Trợ lý AI Gemini</string>
     <string name="settings_item_ai_gemini_configured">Đã thiết lập API Key • Sửa sâu bằng AI &amp; ngoại tuyến</string>
     <string name="settings_item_ai_gemini_offline">Chưa nhập Key • Đang dùng sửa nhanh ngoại tuyến</string>
-    <string name="settings_item_translate_title">Dịch trực tiếp 6 chiều</string>
-    <string name="settings_item_translate_summary">Việt ⇄ Anh ⇄ Trung trên thanh công cụ • Tùy chỉnh nút</string>
-    <string name="settings_item_theme_title">Giao diện Sáng / Tối &amp; Chủ đề</string>
+    <string name="settings_item_translate_title">Dịch nhanh 6 chiều</string>
+    <string name="settings_item_translate_summary">Dịch nhanh Việt ⇄ Anh ⇄ Trung trên thanh công cụ</string>
+    <string name="settings_item_theme_title">Chủ đề Sáng / Tối</string>
     <string name="settings_item_theme_summary_auto">Tự động Sáng/Tối • %1$s / %2$s</string>
     <string name="settings_item_theme_summary_fixed">Chủ đề cố định • %1$s</string>
     <string name="settings_item_live_preview_title">Căn chỉnh bàn phím trực quan</string>
-    <string name="settings_item_live_preview_summary">Cao %1$d%% · Lề dưới %2$d%% · Xem trước trực tiếp</string>
-    <string name="settings_item_sound_haptics_title">Âm thanh phím cơ &amp; Rung</string>
+    <string name="settings_item_live_preview_summary">Cao %1$d%% · Lề dưới %2$d dp · Xem trước trực tiếp</string>
+    <string name="settings_item_sound_haptics_title">Âm thanh &amp; Rung</string>
     <string name="settings_item_sound_haptics_summary">%1$s · Rung: %2$s</string>
     <string name="settings_state_on">Bật</string>
     <string name="settings_state_off">Tắt</string>
-    <string name="settings_item_clipboard_title">Tự dọn &amp; Lịch sử Clipboard</string>
+    <string name="settings_item_clipboard_title">Lịch sử Clipboard</string>
     <string name="settings_item_clipboard_summary_minutes">Tự dọn sau %1$d phút</string>
     <string name="settings_item_clipboard_summary_unlimited">Đang bật • Không giới hạn thời gian</string>
     <string name="settings_item_clipboard_summary_off">Lịch sử Clipboard đang tắt</string>
-    <string name="settings_item_shortcuts_learned_title">Từ viết tắt &amp; Từ đã học</string>
-    <string name="settings_item_shortcuts_learned_summary">Từ điển cá nhân, gõ tắt &amp; thói quen gõ</string>
+    <string name="settings_item_shortcuts_learned_title">Từ điển cá nhân &amp; Gõ tắt</string>
+    <string name="settings_item_shortcuts_learned_summary">Quản lý từ tùy chỉnh và cụm gõ tắt cá nhân</string>
     <string name="settings_item_backup_summary">Xuất / nhập cài đặt, từ điển &amp; từ đã học (không gồm API Key)</string>
+    <string name="settings_item_about_title">Về KeyVN</string>
     <string name="settings_item_advanced_title">Cài đặt nâng cao</string>
-    <string name="settings_item_advanced_summary">Bố cục phụ, Từ điển hệ thống, Cử chỉ, Tùy chọn chuyên sâu &amp; Lưu nhật ký</string>
+    <string name="settings_item_advanced_summary">Bố cục phụ, Từ điển hệ thống, Thanh công cụ, Cử chỉ phím Space &amp; Nhật ký lỗi</string>
 
     <!-- Tiêu đề màn hình con & điều hướng -->
-    <string name="settings_screen_vietnamese_typing">Telex &amp; Sửa chính tả</string>
+    <string name="settings_screen_vietnamese_typing">Gõ Telex &amp; Sửa lỗi</string>
     <string name="settings_screen_sound_haptics">Âm thanh &amp; Rung</string>
-    <string name="settings_screen_clipboard_dictionary">Clipboard &amp; Từ điển</string>
+    <string name="settings_screen_clipboard_dictionary">Lịch sử Clipboard</string>
+    <string name="settings_screen_translate">Dịch nhanh 6 chiều</string>
     <string name="settings_category_sound">Âm thanh gõ phím</string>
     <string name="settings_category_haptics">Rung &amp; Phản hồi phím</string>
     <string name="settings_category_personal_words">Từ điển cá nhân &amp; Học thói quen</string>
     <string name="settings_category_advanced_modules">Mục chuyên sâu</string>
+    <string name="settings_category_space_advanced">Cử chỉ phím Space &amp; nâng cao</string>
+    <string name="settings_advanced_toolbar_title">Thanh công cụ nâng cao</string>
+    <string name="settings_advanced_dictionaries_title">Từ điển hệ thống</string>
+    <string name="settings_advanced_preferences_title">Tùy chọn nhập liệu khác</string>
     <string name="settings_link_languages_title">Ngôn ngữ &amp; Bố cục bàn phím</string>
     <string name="settings_link_text_correction_title">Tùy chọn sửa văn bản đầy đủ</string>
     <string name="settings_link_more_preferences_title">Tùy chọn nhập liệu khác</string>
     <string name="settings_link_live_preview_cta">Mở căn chỉnh bàn phím trực quan</string>
 
+    <!-- Cài đặt Dịch nhanh 6 chiều -->
+    <string name="translate_settings_show_toolbar_title">Hiện nút Dịch trên thanh công cụ</string>
+    <string name="translate_settings_show_toolbar_summary">Mở nhanh thanh dịch trực tiếp ngay trên thanh công cụ bàn phím</string>
+    <string name="translate_settings_pin_toolbar_title">Ghim nút Dịch lên thanh gợi ý</string>
+    <string name="translate_settings_pin_toolbar_summary">Luôn hiển thị biểu tượng Dịch để mở chỉ với 1 chạm</string>
+    <string name="translate_settings_default_pair_section">Cặp ngôn ngữ dịch mặc định</string>
+    <string name="translate_settings_source_label">Ngôn ngữ nguồn</string>
+    <string name="translate_settings_target_label">Dịch sang</string>
+    <string name="translate_settings_swap_button">Đảo chiều dịch</string>
+    <string name="translate_settings_lang_vi">Tiếng Việt</string>
+    <string name="translate_settings_lang_en">Tiếng Anh</string>
+    <string name="translate_settings_lang_zh">Tiếng Trung</string>
+    <string name="translate_settings_guide_title">Cách dùng Dịch nhanh 6 chiều</string>
+    <string name="translate_settings_guide_body">Hỗ trợ đủ 6 chiều dịch giữa Tiếng Việt, Tiếng Anh và Tiếng Trung. Bạn có thể gõ trực tiếp vào thanh dịch hoặc bấm Dịch Clipboard để dịch nhanh nội dung vừa sao chép chỉ với 1 chạm.</string>
+
     <!-- Giới thiệu & Pháp lý -->
     <string name="about_version_badge">Phiên bản %1$s</string>
+    <string name="about_developer_unlock_hint">Mẹo: Chạm 7 lần vào số phiên bản để mở nhật ký chẩn đoán.</string>
     <string name="about_github_subtitle">github.com/dearboy9x9/KeyVN</string>
     <string name="privacy_policy_title">Chính sách bảo mật</string>
     <string name="privacy_policy_summary">Xử lý cục bộ 100% • Không theo dõi hay thu thập dữ liệu</string>
@@ -128,8 +151,10 @@
     <string name="live_preview_shape_rounded">Bo tròn</string>
     <string name="live_preview_shape_flat">Phẳng</string>
     <string name="live_preview_metric_pct_dp">%1$d%% · ~%2$d dp</string>
+    <string name="live_preview_metric_dp">%1$d dp</string>
     <string name="live_preview_metric_pct">%1$d%%</string>
     <string name="live_preview_reset">Đặt lại mặc định</string>
+    <string name="live_preview_reset_short">Mặc định</string>
     <string name="live_preview_cancel">Hủy</string>
     <string name="live_preview_save">Lưu</string>
     <string name="live_preview_saved_toast">Đã lưu căn chỉnh bàn phím</string>

@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.settings.dialogs
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -12,12 +18,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.utils.Theme
 import helium314.keyboard.latin.utils.previewDark
+import helium314.keyboard.settings.ui.KeyVnDesign
 
 @Composable
 fun SliderDialog(
@@ -43,26 +55,53 @@ fun SliderDialog(
         modifier = modifier,
         title = title,
         content = {
+            val valueLabel = positionString(sliderPosition)
             CompositionLocalProvider(
                 LocalTextStyle provides MaterialTheme.typography.bodyLarge
             ) {
-                Column {
-                    if (intermediateSteps == null)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = KeyVnDesign.Space8),
+                    verticalArrangement = Arrangement.spacedBy(KeyVnDesign.Space12),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .clip(RoundedCornerShape(KeyVnDesign.InnerControlRadius))
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f))
+                            .padding(horizontal = KeyVnDesign.Space16, vertical = KeyVnDesign.Space8),
+                    ) {
+                        Text(
+                            text = valueLabel,
+                            style = MaterialTheme.typography.titleMedium
+                                .copy(fontWeight = FontWeight.SemiBold)
+                                .merge(KeyVnDesign.TabularNumStyle),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
+                    if (intermediateSteps == null) {
                         Slider(
                             value = sliderPosition,
                             onValueChange = { sliderPosition = it },
                             onValueChangeFinished = { onValueChanged(sliderPosition) },
                             valueRange = range,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics { contentDescription = valueLabel },
                         )
-                    else
+                    } else {
                         Slider(
                             value = sliderPosition,
                             onValueChange = { sliderPosition = it },
                             onValueChangeFinished = { onValueChanged(sliderPosition) },
                             valueRange = range,
-                            steps = intermediateSteps
+                            steps = intermediateSteps,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics { contentDescription = valueLabel },
                         )
-                    Text(positionString(sliderPosition))
+                    }
                 }
             }
         },
@@ -78,7 +117,7 @@ private fun PreviewSliderDialog() {
             onDone = { },
             initialValue = 100f,
             range = 0f..500f,
-            title = { Text("move it") },
+            title = { Text("Âm lượng khi nhấn phím") },
             showDefault = true
         )
     }

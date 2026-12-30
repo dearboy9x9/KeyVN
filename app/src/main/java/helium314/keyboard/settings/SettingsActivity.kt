@@ -19,14 +19,18 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.lifecycleScope
 import helium314.keyboard.compat.locale
@@ -67,18 +71,36 @@ open class SettingsActivity : ComponentActivity(), SharedPreferences.OnSharedPre
     private val prefs by lazy { this.prefs() }
     val prefChanged = MutableStateFlow(0) // simple counter, as the only relevant information is that something changed
     fun prefChanged() = prefChanged.value++
+    val uiLanguageFlow = MutableStateFlow(SettingsLocaleHelper.DEFAULT_LANGUAGE)
     private val dictUriFlow = MutableStateFlow<Uri?>(null)
     private val cachedDictionaryFile by lazy { File(this.cacheDir.path + File.separator + "temp_dict") }
     private val crashReportFiles = MutableStateFlow<List<File>>(emptyList())
     private var paused = true
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(SettingsLocaleHelper.wrapContext(newBase))
+    }
+
+    fun setUiLanguage(languageCode: String) {
+        val normalized = SettingsLocaleHelper.setLanguage(prefs, languageCode)
+        if (uiLanguageFlow.value == normalized) return
+        val localized = SettingsLocaleHelper.wrapActivityContext(this, normalized)
+        settingsContainer = SettingsContainer(localized)
+        title = localized.getString(R.string.ime_settings)
+        uiLanguageFlow.value = normalized
+    }
+
     @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val initialLang = SettingsLocaleHelper.getLanguage(prefs)
+        uiLanguageFlow.value = initialLang
+        val localizedCtx: Context = SettingsLocaleHelper.wrapActivityContext(this, initialLang)
+        title = localizedCtx.getString(R.string.ime_settings)
         val ctx: Context = this
         val cvDeferred = lifecycleScope.async(Dispatchers.Default) { ComposeView(context = ctx) }
         val jobs = mutableListOf(
-            lifecycleScope.launch(Dispatchers.Default) { settingsContainer = SettingsContainer(ctx) },
+            lifecycleScope.launch(Dispatchers.Default) { settingsContainer = SettingsContainer(localizedCtx) },
             lifecycleScope.launch(Dispatchers.Default) {
                 if (Settings.getValues() != null) return@launch
                 val inputAttributes = InputAttributes(EditorInfo(), false, packageName)
@@ -99,61 +121,74 @@ open class SettingsActivity : ComponentActivity(), SharedPreferences.OnSharedPre
         val cv = runBlocking { cvDeferred.await() }
         runBlocking { jobs.joinAll() }
         cv.setContent {
-            Theme {
-                Surface {
-                    val dictUri by dictUriFlow.collectAsState()
-                    val crashReports by crashReportFiles.collectAsState()
-                    val crashFilePicker = filePicker { saveCrashReports(it) }
-                    var showWelcomeWizard by rememberSaveable { mutableStateOf(
-                        !UncachedInputMethodManagerUtils.isThisImeCurrent(this, imm)
-                                || !UncachedInputMethodManagerUtils.isThisImeEnabled(this, imm)
-                    ) }
-                    if (spellchecker)
-                        Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { innerPadding ->
-                            Column(Modifier.padding(innerPadding)) {
-                                TopAppBar(
-                                    title = { Text(stringResource(R.string.android_spell_checker_settings)) },
-                                    windowInsets = WindowInsets(0),
-                                    navigationIcon = {
-                                        BackButton { this@SettingsActivity.finish() }
+            val uiLanguage by uiLanguageFlow.collectAsState()
+            val localizedContext = remember(uiLanguage) {
+                SettingsLocaleHelper.wrapActivityContext(this@SettingsActivity, uiLanguage)
+            }
+            val localizedConfig = remember(uiLanguage) {
+                localizedContext.resources.configuration
+            }
+            CompositionLocalProvider(
+                LocalContext provides localizedContext,
+                LocalConfiguration provides localizedConfig,
+                LocalResources provides localizedContext.resources,
+            ) {
+                Theme {
+                    Surface {
+                        val dictUri by dictUriFlow.collectAsState()
+                        val crashReports by crashReportFiles.collectAsState()
+                        val crashFilePicker = filePicker { saveCrashReports(it) }
+                        var showWelcomeWizard by rememberSaveable { mutableStateOf(
+                            !UncachedInputMethodManagerUtils.isThisImeCurrent(this@SettingsActivity, imm)
+                                    || !UncachedInputMethodManagerUtils.isThisImeEnabled(this@SettingsActivity, imm)
+                        ) }
+                        if (spellchecker)
+                            Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { innerPadding ->
+                                Column(Modifier.padding(innerPadding)) {
+                                    TopAppBar(
+                                        title = { Text(stringResource(R.string.android_spell_checker_settings)) },
+                                        windowInsets = WindowInsets(0),
+                                        navigationIcon = {
+                                            BackButton { this@SettingsActivity.finish() }
+                                        },
+                                    )
+                                    settingsContainer[Settings.PREF_USE_CONTACTS]!!.Preference()
+                                    settingsContainer[Settings.PREF_USE_APPS]!!.Preference()
+                                    settingsContainer[Settings.PREF_BLOCK_POTENTIALLY_OFFENSIVE]!!.Preference()
+                                    settingsContainer[Settings.PREF_SPELLCHECK_SUGGEST]!!.Preference()
+                                }
+                            }
+                        else if (showWelcomeWizard) {
+                            WelcomeWizard(close = { showWelcomeWizard = false }, finish = this@SettingsActivity::finish)
+                        } else {
+                            SettingsNavHost(onClickBack = { this@SettingsActivity.finish() })
+                            if (crashReports.isNotEmpty()) {
+                                val dialogCtx = LocalContext.current
+                                ConfirmationDialog(
+                                    cancelButtonText = "ignore",
+                                    onDismissRequest = { crashReportFiles.value = emptyList() },
+                                    neutralButtonText = "delete",
+                                    onNeutral = { crashReports.forEach { it.delete() }; crashReportFiles.value = emptyList() },
+                                    confirmButtonText = "get",
+                                    onConfirmed = {
+                                        val intent = IntentUtils.getResolvableTypeIntent(dialogCtx, "application/zip")
+                                            .setAction(Intent.ACTION_CREATE_DOCUMENT)
+                                            .putExtra(Intent.EXTRA_TITLE, "crash_reports.zip")
+                                        crashFilePicker.launch(intent)
                                     },
+                                    content = { Text("Crash report files found") },
                                 )
-                                settingsContainer[Settings.PREF_USE_CONTACTS]!!.Preference()
-                                settingsContainer[Settings.PREF_USE_APPS]!!.Preference()
-                                settingsContainer[Settings.PREF_BLOCK_POTENTIALLY_OFFENSIVE]!!.Preference()
-                                settingsContainer[Settings.PREF_SPELLCHECK_SUGGEST]!!.Preference()
+                            } else if (JniUtils.sHaveGestureLib && System.currentTimeMillis() < END_DATE_EPOCH_MILLIS + TWO_WEEKS_IN_MILLIS) {
+                                GestureDataGatheringSettings.GestureDataPromotionReminderDialog()
                             }
                         }
-                    else if (showWelcomeWizard) {
-                        WelcomeWizard(close = { showWelcomeWizard = false }, finish = this::finish)
-                    } else {
-                        SettingsNavHost(onClickBack = { this.finish() })
-                        if (crashReports.isNotEmpty()) {
-                            val ctx = LocalContext.current
-                            ConfirmationDialog(
-                                cancelButtonText = "ignore",
-                                onDismissRequest = { crashReportFiles.value = emptyList() },
-                                neutralButtonText = "delete",
-                                onNeutral = { crashReports.forEach { it.delete() }; crashReportFiles.value = emptyList() },
-                                confirmButtonText = "get",
-                                onConfirmed = {
-                                    val intent = IntentUtils.getResolvableTypeIntent(ctx, "application/zip")
-                                        .setAction(Intent.ACTION_CREATE_DOCUMENT)
-                                        .putExtra(Intent.EXTRA_TITLE, "crash_reports.zip")
-                                    crashFilePicker.launch(intent)
-                                },
-                                content = { Text("Crash report files found") },
+                        if (dictUri != null) {
+                            NewDictionaryDialog(
+                                onDismissRequest = { dictUriFlow.value = null },
+                                cachedFile = cachedDictionaryFile,
+                                mainLocale = null
                             )
-                        } else if (JniUtils.sHaveGestureLib && System.currentTimeMillis() < END_DATE_EPOCH_MILLIS + TWO_WEEKS_IN_MILLIS) {
-                            GestureDataGatheringSettings.GestureDataPromotionReminderDialog()
                         }
-                    }
-                    if (dictUri != null) {
-                        NewDictionaryDialog(
-                            onDismissRequest = { dictUriFlow.value = null },
-                            cachedFile = cachedDictionaryFile,
-                            mainLocale = null
-                        )
                     }
                 }
             }
@@ -245,6 +280,15 @@ open class SettingsActivity : ComponentActivity(), SharedPreferences.OnSharedPre
     }
 
     override fun onSharedPreferenceChanged(prefereces: SharedPreferences?, key: String?) {
+        if (key == Settings.PREF_SETTINGS_UI_LANGUAGE) {
+            val updated = SettingsLocaleHelper.getLanguage(prefs)
+            if (uiLanguageFlow.value != updated) {
+                val localized = SettingsLocaleHelper.wrapActivityContext(this, updated)
+                settingsContainer = SettingsContainer(localized)
+                title = localized.getString(R.string.ime_settings)
+                uiLanguageFlow.value = updated
+            }
+        }
         prefChanged()
     }
 }

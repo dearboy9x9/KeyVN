@@ -34,7 +34,6 @@ import helium314.keyboard.settings.initPreview
 import helium314.keyboard.settings.preferences.ListPreference
 import helium314.keyboard.settings.preferences.Preference
 import helium314.keyboard.settings.preferences.SwitchPreference
-import helium314.keyboard.viettelex.VietTelexSettings
 
 @Composable
 fun AiProofreadScreen(
@@ -45,9 +44,6 @@ fun AiProofreadScreen(
         Log.v("irrelevant", "trigger recomposition on preference change")
 
     val items = listOf(
-        R.string.settings_category_offline_slip_fix,
-        VietTelexSettings.PREF_VIET_TELEX_SLIP_FIX,
-        VietTelexSettings.PREF_VIET_SLIP_IGNORED_WORDS,
         R.string.settings_category_ai_proofread,
         Settings.PREF_AI_API_KEY,
         SettingsWithoutKey.AI_PROOFREAD_TEST_CONNECTION,

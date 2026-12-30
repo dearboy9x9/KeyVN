@@ -205,6 +205,7 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
     public static final String PREF_AI_API_KEY = "ai_proofread_api_key";
     public static final String PREF_AI_MODEL = "ai_proofread_model";
     public static final String PREF_DOUBLE_SPACE_AI_PROOFREAD = "double_space_ai_proofread";
+    public static final String PREF_SETTINGS_UI_LANGUAGE = "settings_ui_language";
 
     // Emoji
     public static final String PREF_EMOJI_MAX_SDK = "emoji_max_sdk";
@@ -232,7 +233,7 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
         return switch (key) {
             case PREF_LAST_SHOWN_EMOJI_CATEGORY_PAGE_ID, PREF_LAST_SHOWN_EMOJI_CATEGORY_ID, PREF_RECENT_EMOJIS,
                  PREF_DONT_SHOW_MISSING_DICTIONARY_DIALOG, PREF_SELECTED_SUBTYPE,
-                 PREF_AI_API_KEY, PREF_AI_MODEL -> false;
+                 PREF_AI_API_KEY, PREF_AI_MODEL, PREF_SETTINGS_UI_LANGUAGE -> false;
             default -> !key.startsWith(PREF_SAVED_APP_SUBTYPE_PREFIX) && !key.startsWith("floating_pos")
                     && !key.startsWith("translate_") && !key.startsWith("vn_slip_");
         };

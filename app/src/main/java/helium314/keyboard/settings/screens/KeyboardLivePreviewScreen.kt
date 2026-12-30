@@ -6,11 +6,14 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +22,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,9 +41,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -50,7 +56,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -98,8 +107,20 @@ fun KeyboardLivePreviewScreen(
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.live_preview_title)) },
+                title = {
+                    Text(
+                        text = stringResource(R.string.live_preview_title),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 navigationIcon = { BackButton(onClick = cancelAndExit) },
+                actions = {
+                    LivePreviewResetTopBarAction(
+                        enabled = !draft.isSameAs(KeyboardPreviewDraft.defaults()),
+                        onClick = { draft = KeyboardPreviewDraft.defaults() },
+                    )
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainer,
                 ),
@@ -122,40 +143,89 @@ fun KeyboardLivePreviewScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = KeyVnDesign.Space16, vertical = KeyVnDesign.Space12),
-            verticalArrangement = Arrangement.spacedBy(KeyVnDesign.Space16),
+                .padding(innerPadding),
         ) {
-            LivePreviewStageCard(
-                draft = draft,
-                isSymbols = layoutTabIndex == 1,
-                isDarkPreview = themeTabIndex == 1,
-                layoutTabIndex = layoutTabIndex,
-                themeTabIndex = themeTabIndex,
-                onLayoutTabSelected = { layoutTabIndex = it },
-                onThemeTabSelected = { themeTabIndex = it },
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.background)
+                    .padding(horizontal = KeyVnDesign.Space16, vertical = KeyVnDesign.Space8),
+            ) {
+                LivePreviewStageCard(
+                    draft = draft,
+                    isSymbols = layoutTabIndex == 1,
+                    isDarkPreview = themeTabIndex == 1,
+                    layoutTabIndex = layoutTabIndex,
+                    themeTabIndex = themeTabIndex,
+                    onLayoutTabSelected = { layoutTabIndex = it },
+                    onThemeTabSelected = { themeTabIndex = it },
+                )
+            }
+
+            HorizontalDivider(
+                thickness = KeyVnDesign.HairlineBorder,
+                color = MaterialTheme.colorScheme.outlineVariant,
             )
 
-            LivePreviewSlidersCard(
-                draft = draft,
-                onDraftChanged = { draft = it },
-            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = KeyVnDesign.Space16, vertical = KeyVnDesign.Space12),
+                verticalArrangement = Arrangement.spacedBy(KeyVnDesign.Space12),
+            ) {
+                LivePreviewSlidersCard(
+                    draft = draft,
+                    onDraftChanged = { draft = it },
+                )
 
-            LivePreviewKeyShapeCard(
-                selectedShape = draft.keyShape,
-                onSelectShape = { draft = draft.copy(keyShape = it) },
-            )
+                LivePreviewKeyShapeCard(
+                    selectedShape = draft.keyShape,
+                    onSelectShape = { draft = draft.copy(keyShape = it) },
+                )
 
-            KeyVnSecondaryButton(
-                text = stringResource(R.string.live_preview_reset),
-                onClick = { draft = KeyboardPreviewDraft.defaults() },
-                enabled = !draft.isSameAs(KeyboardPreviewDraft.defaults()),
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Spacer(Modifier.height(KeyVnDesign.Space4))
+                Spacer(Modifier.height(KeyVnDesign.Space4))
+            }
         }
+    }
+}
+
+@Composable
+private fun LivePreviewResetTopBarAction(
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val ctx = LocalContext.current
+    val reducedMotion = remember(ctx) { KeyVnDesign.isReducedMotion(ctx) }
+    val haptic = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    LaunchedEffect(isPressed) {
+        if (isPressed && enabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed && enabled && !reducedMotion) KeyVnDesign.PressScale else 1f,
+        animationSpec = KeyVnDesign.pressScaleSpring(),
+        label = "resetActionScale",
+    )
+    val fullResetDesc = stringResource(R.string.live_preview_reset)
+    TextButton(
+        onClick = onClick,
+        enabled = enabled,
+        interactionSource = interactionSource,
+        modifier = Modifier
+            .padding(end = KeyVnDesign.Space4)
+            .defaultMinSize(minWidth = KeyVnDesign.MinTouchTarget, minHeight = KeyVnDesign.MinTouchTarget)
+            .graphicsLayer(scaleX = scale, scaleY = scale)
+            .semantics { contentDescription = fullResetDesc },
+    ) {
+        Text(
+            text = stringResource(R.string.live_preview_reset_short),
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 
@@ -224,8 +294,8 @@ private fun LiveKeyboardPreviewViewport(
     val resizeSpec = if (reducedMotion) snap<Dp>() else KeyVnDesign.layoutResizeSpring()
 
     // Anchored at bottom edge: height and bottom padding expand upward from bottom
-    val targetKbHeight = (164f * draft.heightScale).dp.coerceIn(112.dp, 224.dp)
-    val targetBottomInset = (8f * draft.bottomPaddingScale).dp.coerceIn(0.dp, 40.dp)
+    val targetKbHeight = (146f * draft.heightScale).dp.coerceIn(100.dp, 192.dp)
+    val targetBottomInset = (6.8f * draft.bottomPaddingScale).dp.coerceIn(0.dp, 34.dp)
     val targetKeyGap = (3.5f * draft.keyGapScale).dp.coerceIn(1.5.dp, 8.dp)
     val targetCornerRadius = when (draft.keyShape) {
         KeyShapePreset.CLASSIC -> 6.dp
@@ -252,7 +322,7 @@ private fun LiveKeyboardPreviewViewport(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(276.dp)
+            .height(238.dp)
             .clip(KeyVnDesign.InnerControlShape)
             .background(stageBg)
             .border(KeyVnDesign.HairlineBorder, MaterialTheme.colorScheme.outlineVariant, KeyVnDesign.InnerControlShape),
@@ -538,7 +608,7 @@ private fun LivePreviewSlidersCard(
         KeyVnCardDivider()
         LivePreviewSliderItem(
             title = stringResource(R.string.live_preview_bottom_padding_title),
-            metricText = stringResource(R.string.live_preview_metric_pct_dp, draft.bottomPaddingPercent, draft.estimatedBottomPaddingDp),
+            metricText = stringResource(R.string.live_preview_metric_dp, draft.estimatedBottomPaddingDp),
             value = draft.bottomPaddingScale,
             valueRange = KeyboardPreviewDraft.MIN_BOTTOM_PADDING_SCALE..KeyboardPreviewDraft.MAX_BOTTOM_PADDING_SCALE,
             onValueChange = { onDraftChanged(draft.copy(bottomPaddingScale = it)) },

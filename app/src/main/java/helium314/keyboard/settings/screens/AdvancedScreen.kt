@@ -62,11 +62,12 @@ fun AdvancedSettingsScreen(
         R.string.settings_category_advanced_modules,
         SettingsWithoutKey.ADVANCED_LAYOUTS,
         SettingsWithoutKey.ADVANCED_DICTIONARIES,
+        SettingsWithoutKey.ADVANCED_TOOLBAR,
         SettingsWithoutKey.ADVANCED_PREFERENCES,
         SettingsWithoutKey.ADVANCED_CORRECTION,
         if (helium314.keyboard.latin.utils.JniUtils.sHaveGestureLib) SettingsWithoutKey.ADVANCED_GESTURE else null,
         SettingsWithoutKey.SAVE_LOG,
-        R.string.settings_screen_advanced,
+        R.string.settings_category_space_advanced,
         Settings.PREF_ALWAYS_INCOGNITO_MODE,
         Settings.PREF_KEY_LONGPRESS_TIMEOUT,
         Settings.PREF_SPACE_HORIZONTAL_SWIPE,
@@ -90,7 +91,6 @@ fun AdvancedSettingsScreen(
         Settings.PREF_CUSTOM_CURRENCY_KEY,
         Settings.PREF_MORE_POPUP_KEYS,
         Settings.PREF_TIMESTAMP_FORMAT,
-        SettingsWithoutKey.BACKUP_RESTORE,
         if (BuildConfig.DEBUG || prefs.getBoolean(DebugSettings.PREF_SHOW_DEBUG_SETTINGS, Defaults.PREF_SHOW_DEBUG_SETTINGS))
             SettingsWithoutKey.DEBUG_SETTINGS else null,
         R.string.settings_category_experimental,
@@ -115,14 +115,21 @@ fun createAdvancedSettings(context: Context) = listOf(
             icon = R.drawable.ic_settings_layout,
         ) { NextScreenIcon() }
     },
-    Setting(context, SettingsWithoutKey.ADVANCED_DICTIONARIES, R.string.dictionary_settings_category) {
+    Setting(context, SettingsWithoutKey.ADVANCED_DICTIONARIES, R.string.settings_advanced_dictionaries_title) {
         Preference(
             name = it.title,
             onClick = { SettingsDestination.navigateTo(SettingsDestination.Dictionaries) },
             icon = R.drawable.ic_dictionary,
         ) { NextScreenIcon() }
     },
-    Setting(context, SettingsWithoutKey.ADVANCED_PREFERENCES, R.string.settings_screen_preferences) {
+    Setting(context, SettingsWithoutKey.ADVANCED_TOOLBAR, R.string.settings_advanced_toolbar_title) {
+        Preference(
+            name = it.title,
+            onClick = { SettingsDestination.navigateTo(SettingsDestination.Toolbar) },
+            icon = R.drawable.ic_settings_toolbar,
+        ) { NextScreenIcon() }
+    },
+    Setting(context, SettingsWithoutKey.ADVANCED_PREFERENCES, R.string.settings_advanced_preferences_title) {
         Preference(
             name = it.title,
             onClick = { SettingsDestination.navigateTo(SettingsDestination.Preferences) },

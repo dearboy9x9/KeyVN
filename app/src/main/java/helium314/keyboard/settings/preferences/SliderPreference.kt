@@ -60,6 +60,7 @@ fun <T: Number> SliderPreference(
             },
             initialValue = initialValue.toFloat(),
             range = range,
+            title = { androidx.compose.material3.Text(name) },
             positionString = {
                 @Suppress("UNCHECKED_CAST")
                 description((if (default is Int) it.toInt() else it) as T)

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -17,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -27,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.core.content.edit
 import helium314.keyboard.latin.AudioAndHapticFeedbackManager
@@ -47,6 +50,7 @@ import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.latin.utils.previewDark
 import helium314.keyboard.settings.SearchSettingsScreen
 import helium314.keyboard.settings.SettingsActivity
+import helium314.keyboard.settings.SettingsLocaleHelper
 import helium314.keyboard.settings.initPreview
 import helium314.keyboard.settings.preferences.BackupRestoreDialogHost
 import helium314.keyboard.settings.ui.KeyVnCard
@@ -54,9 +58,8 @@ import helium314.keyboard.settings.ui.KeyVnCardDivider
 import helium314.keyboard.settings.ui.KeyVnDesign
 import helium314.keyboard.settings.ui.KeyVnSectionHeader
 import helium314.keyboard.settings.ui.KeyVnSettingsRow
+import helium314.keyboard.settings.ui.KeyVnSlidingPillTabs
 import helium314.keyboard.settings.ui.KeyVnSwitchRow
-import helium314.keyboard.viettelex.VietSlipIgnoredWordsDialog
-import helium314.keyboard.viettelex.VietTelexSettings
 import kotlin.math.roundToInt
 
 @Composable
@@ -65,7 +68,7 @@ fun MainSettingsScreen(
     onClickAiProofread: () -> Unit,
     onClickVietnameseTyping: () -> Unit,
     onClickSoundAndHaptics: () -> Unit,
-    onClickToolbar: () -> Unit,
+    onClickTranslate: () -> Unit,
     onClickClipboardAndDictionary: () -> Unit,
     onClickPersonalDictionaries: () -> Unit,
     onClickLivePreview: () -> Unit,
@@ -74,13 +77,13 @@ fun MainSettingsScreen(
     onClickBack: () -> Unit,
 ) {
     val ctx = LocalContext.current
-    val prefTick = (ctx.getActivity() as? SettingsActivity)?.prefChanged?.collectAsState()
+    val settingsActivity = ctx.getActivity() as? SettingsActivity
+    val prefTick = settingsActivity?.prefChanged?.collectAsState()
     if ((prefTick?.value ?: 0) < 0) Log.v("KeyVN", "recompose")
+    val uiLanguage = settingsActivity?.uiLanguageFlow?.collectAsState()?.value
+        ?: SettingsLocaleHelper.getLanguage(ctx.prefs())
 
-    var showIgnoredWordsDialog by rememberSaveable { mutableStateOf(false) }
     var showBackupDialog by rememberSaveable { mutableStateOf(false) }
-    var showPrivacyDialog by rememberSaveable { mutableStateOf(false) }
-    var showLicenseDialog by rememberSaveable { mutableStateOf(false) }
 
     SearchSettingsScreen(
         onClickBack = onClickBack,
@@ -98,10 +101,24 @@ fun MainSettingsScreen(
                     .padding(innerPadding)
                     .padding(horizontal = KeyVnDesign.Space16),
             ) {
+                Spacer(Modifier.height(KeyVnDesign.Space12))
+
+                SettingsLanguageSwitcherCard(
+                    uiLanguage = uiLanguage,
+                    onSelectLanguage = { lang ->
+                        if (settingsActivity != null) {
+                            settingsActivity.setUiLanguage(lang)
+                        } else {
+                            SettingsLocaleHelper.setLanguage(ctx.prefs(), lang)
+                        }
+                    },
+                )
+
                 VietnameseAiGroupCard(
+                    uiLanguage = uiLanguage,
                     onClickVietnameseTyping = onClickVietnameseTyping,
                     onClickAiProofread = onClickAiProofread,
-                    onClickToolbar = onClickToolbar,
+                    onClickTranslate = onClickTranslate,
                 )
 
                 AppearanceSoundGroupCard(
@@ -112,7 +129,6 @@ fun MainSettingsScreen(
 
                 ClipboardDictionaryGroupCard(
                     onClickClipboard = onClickClipboardAndDictionary,
-                    onClickIgnoredWords = { showIgnoredWordsDialog = true },
                     onClickPersonalDictionaries = onClickPersonalDictionaries,
                 )
 
@@ -122,8 +138,6 @@ fun MainSettingsScreen(
 
                 InfoUpdatesGroupCard(
                     onClickAbout = onClickAbout,
-                    onClickPrivacy = { showPrivacyDialog = true },
-                    onClickLicense = { showLicenseDialog = true },
                 )
 
                 AdvancedDrawerGroupCard(
@@ -135,48 +149,58 @@ fun MainSettingsScreen(
         }
     }
 
-    if (showIgnoredWordsDialog) {
-        val prefs = ctx.prefs()
-        var words by remember { mutableStateOf(VietTelexSettings.getIgnoredWordsSorted(prefs)) }
-        VietSlipIgnoredWordsDialog(
-            title = stringResource(R.string.vn_slip_ignored_words_title),
-            words = words,
-            onRemoveWord = { word ->
-                VietTelexSettings.removeIgnoredWord(prefs, word)
-                words = VietTelexSettings.getIgnoredWordsSorted(prefs)
-            },
-            onClearAll = {
-                VietTelexSettings.clearIgnoredWords(prefs)
-                words = emptyList()
-            },
-            onDismiss = { showIgnoredWordsDialog = false },
-        )
-    }
-
     BackupRestoreDialogHost(
         showDialog = showBackupDialog,
         onDismiss = { showBackupDialog = false },
     )
+}
 
-    if (showPrivacyDialog) {
-        PrivacyPolicyDialog(onDismiss = { showPrivacyDialog = false })
-    }
-
-    if (showLicenseDialog) {
-        LicenseAndCreditsDialog(onDismiss = { showLicenseDialog = false })
+@Composable
+private fun SettingsLanguageSwitcherCard(
+    uiLanguage: String,
+    onSelectLanguage: (String) -> Unit,
+) {
+    val selectedIndex = if (uiLanguage == SettingsLocaleHelper.LANG_EN) 1 else 0
+    KeyVnCard {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(KeyVnDesign.Space8),
+            verticalArrangement = Arrangement.spacedBy(KeyVnDesign.Space8),
+        ) {
+            Text(
+                text = stringResource(R.string.settings_ui_language_title),
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = KeyVnDesign.Space4),
+            )
+            KeyVnSlidingPillTabs(
+                options = listOf(
+                    stringResource(R.string.settings_ui_language_vi),
+                    stringResource(R.string.settings_ui_language_en),
+                ),
+                selectedIndex = selectedIndex,
+                onSelected = { index ->
+                    onSelectLanguage(if (index == 1) SettingsLocaleHelper.LANG_EN else SettingsLocaleHelper.LANG_VI)
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }
 
 @Composable
 private fun VietnameseAiGroupCard(
+    uiLanguage: String,
     onClickVietnameseTyping: () -> Unit,
     onClickAiProofread: () -> Unit,
-    onClickToolbar: () -> Unit,
+    onClickTranslate: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val prefs = ctx.prefs()
+    val displayLocale = SettingsLocaleHelper.toLocale(uiLanguage)
     val enabledSubtypes = SubtypeSettings.getEnabledSubtypes(true)
-    val telexSubtitle = enabledSubtypes.joinToString(", ") { it.displayName() }
+    val telexSubtitle = enabledSubtypes.joinToString(", ") { it.displayName(displayLocale) }
         .ifBlank { stringResource(R.string.settings_item_telex_summary_fallback) }
     val hasApiKey = AiProofreadHelper.getApiKey(prefs).isNotEmpty()
     val aiSubtitle = if (hasApiKey) {
@@ -210,7 +234,7 @@ private fun VietnameseAiGroupCard(
             title = stringResource(R.string.settings_item_translate_title),
             subtitle = stringResource(R.string.settings_item_translate_summary),
             iconRes = R.drawable.ic_translate,
-            onClick = onClickToolbar,
+            onClick = onClickTranslate,
             trailing = { NextScreenIcon() },
         )
         KeyVnCardDivider()
@@ -248,9 +272,13 @@ private fun AppearanceSoundGroupCard(
         stringResource(R.string.settings_item_theme_summary_fixed, dayTheme)
     }
 
+    val previewSnapshot = KeyboardPreviewDraft.fromPreferences(prefs)
     val heightPct = (Settings.readHeightScale(prefs, false, false) * 100f).roundToInt()
-    val bottomPct = (Settings.readBottomPaddingScale(prefs, false, false) * 100f).roundToInt()
-    val livePreviewSubtitle = stringResource(R.string.settings_item_live_preview_summary, heightPct, bottomPct)
+    val livePreviewSubtitle = stringResource(
+        R.string.settings_item_live_preview_summary,
+        heightPct,
+        previewSnapshot.estimatedBottomPaddingDp,
+    )
 
     val soundOn = prefs.getBoolean(Settings.PREF_SOUND_ON, Defaults.PREF_SOUND_ON)
     val soundProfile = AudioAndHapticFeedbackManager.normalizeSoundProfile(
@@ -301,7 +329,6 @@ private fun AppearanceSoundGroupCard(
 @Composable
 private fun ClipboardDictionaryGroupCard(
     onClickClipboard: () -> Unit,
-    onClickIgnoredWords: () -> Unit,
     onClickPersonalDictionaries: () -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -318,13 +345,6 @@ private fun ClipboardDictionaryGroupCard(
         else -> stringResource(R.string.settings_item_clipboard_summary_minutes, retentionMinutes)
     }
 
-    val ignoredCount = VietTelexSettings.getIgnoredWordsSorted(prefs).size
-    val ignoredSubtitle = if (ignoredCount == 0) {
-        stringResource(R.string.vn_slip_ignored_words_empty)
-    } else {
-        stringResource(R.string.vn_slip_ignored_words_count, ignoredCount)
-    }
-
     KeyVnSectionHeader(stringResource(R.string.settings_group_clipboard_dictionary))
     KeyVnCard {
         KeyVnSettingsRow(
@@ -332,14 +352,6 @@ private fun ClipboardDictionaryGroupCard(
             subtitle = clipSubtitle,
             iconRes = R.drawable.ic_clipboard_select_mode,
             onClick = onClickClipboard,
-            trailing = { NextScreenIcon() },
-        )
-        KeyVnCardDivider()
-        KeyVnSettingsRow(
-            title = stringResource(R.string.vn_slip_ignored_words_title),
-            subtitle = ignoredSubtitle,
-            iconRes = R.drawable.ic_settings_correction,
-            onClick = onClickIgnoredWords,
             trailing = { NextScreenIcon() },
         )
         KeyVnCardDivider()
@@ -372,37 +384,19 @@ private fun BackupRestoreGroupCard(
 @Composable
 private fun InfoUpdatesGroupCard(
     onClickAbout: () -> Unit,
-    onClickPrivacy: () -> Unit,
-    onClickLicense: () -> Unit,
 ) {
     val cleanVersion = remember { UpdateChecker.normalizeDisplayVersion(BuildConfig.VERSION_NAME) }
     val brandSubtitle = "${stringResource(R.string.keyvn_slogan)} · v$cleanVersion"
 
     KeyVnSectionHeader(stringResource(R.string.settings_group_info_updates))
     KeyVnCard {
-        KeyVnSettingsRow(
-            title = stringResource(R.string.english_ime_name),
-            subtitle = brandSubtitle,
-            iconRes = R.drawable.ic_settings_about,
-            onClick = onClickAbout,
-            trailing = { NextScreenIcon() },
-        )
-        KeyVnCardDivider()
         CheckForUpdatesCardRow()
         KeyVnCardDivider()
         KeyVnSettingsRow(
-            title = stringResource(R.string.privacy_policy_title),
-            subtitle = stringResource(R.string.privacy_policy_summary),
-            iconRes = R.drawable.ic_settings_about_version,
-            onClick = onClickPrivacy,
-            trailing = { NextScreenIcon() },
-        )
-        KeyVnCardDivider()
-        KeyVnSettingsRow(
-            title = stringResource(R.string.license_credits_title),
-            subtitle = stringResource(R.string.license_credits_summary),
-            iconRes = R.drawable.ic_settings_about_license,
-            onClick = onClickLicense,
+            title = stringResource(R.string.settings_item_about_title),
+            subtitle = brandSubtitle,
+            iconRes = R.drawable.ic_settings_about,
+            onClick = onClickAbout,
             trailing = { NextScreenIcon() },
         )
     }
