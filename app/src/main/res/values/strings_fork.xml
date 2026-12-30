@@ -19,6 +19,7 @@
     <string name="translate_swap_symbol" translatable="false">⇄</string>
     <string name="translate_close_symbol" translatable="false">✕</string>
     <string name="ai_proofread" tools:keep="@string/ai_proofread">AI Proofread</string>
+    <string name="quick_shortcut" tools:keep="@string/quick_shortcut">Quick shortcut</string>
     <string name="settings_screen_ai_proofread">Gemini AI Assistant</string>
     <string name="settings_screen_ai_proofread_summary">Gemini API Key, AI model &amp; double-space sentence proofread</string>
     <string name="settings_category_ai_proofread">AI Proofread (Gemini)</string>
@@ -170,4 +171,33 @@
     <string name="live_preview_save">Save</string>
     <string name="live_preview_saved_toast">Keyboard size settings saved</string>
     <string name="live_preview_space_label">KeyVN</string>
+
+    <!-- Quick Shortcut Bottom Sheet & Training Export -->
+    <string name="quick_shortcut_sheet_title">Quick shortcut</string>
+    <string name="quick_shortcut_sheet_subtitle">Type the shortcut + Space to expand instantly</string>
+    <string name="quick_shortcut_field_shortcut_label">Shortcut</string>
+    <string name="quick_shortcut_field_shortcut_hint">e.g. stk, addr, mail</string>
+    <string name="quick_shortcut_field_expansion_label">Replacement phrase</string>
+    <string name="quick_shortcut_field_expansion_hint">e.g. Account number MB Bank 123456</string>
+    <string name="quick_shortcut_existing_notice">Already exists → currently: \"%1$s\". Tap Update to overwrite.</string>
+    <string name="quick_shortcut_recent_label">Recent shortcuts (tap to edit)</string>
+    <string name="quick_shortcut_action_cancel">Cancel</string>
+    <string name="quick_shortcut_action_save">Save</string>
+    <string name="quick_shortcut_action_update">Update</string>
+    <string name="quick_shortcut_close_desc">Close quick shortcut sheet</string>
+    <string name="quick_shortcut_error_empty_shortcut">Please enter a shortcut</string>
+    <string name="quick_shortcut_error_whitespace">Shortcut cannot contain spaces</string>
+    <string name="quick_shortcut_error_shortcut_too_long">Shortcut is too long (max 64 characters)</string>
+    <string name="quick_shortcut_error_empty_expansion">Please enter the replacement phrase</string>
+    <string name="quick_shortcut_error_expansion_too_long">Replacement phrase is too long (max 1000 characters)</string>
+    <string name="quick_shortcut_error_same">Replacement must differ from the shortcut</string>
+    <string name="quick_shortcut_saved_toast">Saved shortcut: %1$s → %2$s</string>
+    <string name="quick_shortcut_updated_toast">Updated shortcut: %1$s → %2$s</string>
+    <string name="quick_shortcut_save_failed_toast">Could not save shortcut</string>
+
+    <string name="settings_item_export_shortcuts_title">Export shortcuts (.json)</string>
+    <string name="settings_item_export_shortcuts_summary">Save all personal shortcuts in UTF-8 JSON for backup or training</string>
+    <string name="export_shortcuts_success_toast">Exported %1$d shortcut(s)</string>
+    <string name="export_shortcuts_empty_toast">Exported empty list (no shortcuts saved yet)</string>
+    <string name="export_shortcuts_error_toast">Could not export shortcuts: %1$s</string>
 </resources>

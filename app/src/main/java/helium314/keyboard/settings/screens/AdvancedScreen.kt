@@ -93,6 +93,29 @@ fun AdvancedSettingsScreen(
         Settings.PREF_TIMESTAMP_FORMAT,
         if (BuildConfig.DEBUG || prefs.getBoolean(DebugSettings.PREF_SHOW_DEBUG_SETTINGS, Defaults.PREF_SHOW_DEBUG_SETTINGS))
             SettingsWithoutKey.DEBUG_SETTINGS else null,
+        R.string.settings_category_miscellaneous,
+        Settings.PREF_THEME_STYLE,
+        Settings.PREF_ICON_STYLE,
+        Settings.PREF_ACCENT_SHIFTED_ICON,
+        Settings.PREF_CUSTOM_ICON_NAMES,
+        Settings.PREF_THEME_KEY_BORDERS,
+        Settings.PREF_ENABLE_SPLIT_KEYBOARD,
+        if (prefs.getBoolean(Settings.PREF_ENABLE_SPLIT_KEYBOARD_LANDSCAPE, Defaults.PREF_ENABLE_SPLIT_KEYBOARD)
+            || prefs.getBoolean(Settings.PREF_ENABLE_SPLIT_KEYBOARD, Defaults.PREF_ENABLE_SPLIT_KEYBOARD)
+            || prefs.getBoolean(Settings.PREF_ENABLE_SPLIT_KEYBOARD_FOLDED, Defaults.PREF_ENABLE_SPLIT_KEYBOARD)
+            || prefs.getBoolean(Settings.PREF_ENABLE_SPLIT_KEYBOARD_FOLDED_LANDSCAPE, Defaults.PREF_ENABLE_SPLIT_KEYBOARD)
+        )
+            Settings.PREF_SPLIT_SPACER_SCALE_PREFIX else null,
+        Settings.PREF_SIDE_PADDING_SCALE_PREFIX,
+        Settings.PREF_SPACE_BAR_TEXT,
+        SettingsWithoutKey.CUSTOM_FONT,
+        if (prefs.getBoolean(Settings.PREF_SHOW_HINTS, Defaults.PREF_SHOW_HINTS)) Settings.PREF_HINT_FONT_SCALE else null,
+        SettingsWithoutKey.CUSTOM_EMOJI_FONT,
+        Settings.PREF_EMOJI_FONT_SCALE,
+        if (prefs.getFloat(Settings.PREF_EMOJI_FONT_SCALE, Defaults.PREF_EMOJI_FONT_SCALE) != 1f)
+            Settings.PREF_EMOJI_KEY_FIT else null,
+        if (prefs.getInt(Settings.PREF_EMOJI_MAX_SDK, 0) >= 24)
+            Settings.PREF_EMOJI_SKIN_TONE else null,
         R.string.settings_category_experimental,
         Settings.PREF_EMOJI_MAX_SDK,
         Settings.PREF_URL_DETECTION,

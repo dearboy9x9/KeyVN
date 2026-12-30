@@ -5,10 +5,16 @@ import android.content.Context
 import android.database.ContentObserver
 import android.database.Cursor
 import android.provider.UserDictionary
+import androidx.core.content.edit
 import helium314.keyboard.latin.WordComposer
 import helium314.keyboard.latin.common.Constants
 import helium314.keyboard.latin.settings.SettingsValues
 import helium314.keyboard.latin.utils.Log
+import helium314.keyboard.latin.utils.prefs
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -29,14 +35,28 @@ object PersonalShortcutExpander {
     private const val TAG = "PersonalShortcutExpander"
     private val VI_LOCALE = Locale.forLanguageTag("vi-VN")
     private const val REFRESH_INTERVAL_MS = 30_000L
-    private const val MAX_SHORTCUT_LEN = 64
-    private const val MAX_EXPANSION_LEN = 1000
+    const val MAX_SHORTCUT_LEN = 64
+    const val MAX_EXPANSION_LEN = 1000
+    const val DEFAULT_FREQUENCY = 250
+    private const val MAX_SINGLE_WORD_PREFILL_LEN = 20
+    private const val PREF_RECENT_SHORTCUTS = "keyvn_recent_shortcuts"
+    private const val MAX_RECENT_SHORTCUTS = 5
+
+    private val EXPORT_JSON = Json {
+        prettyPrint = true
+        encodeDefaults = true
+        explicitNulls = true
+    }
 
     private val QUERY_PROJECTION = arrayOf(
         UserDictionary.Words.WORD,
         UserDictionary.Words.SHORTCUT,
         UserDictionary.Words.LOCALE,
         UserDictionary.Words.FREQUENCY,
+    )
+    private val ID_SHORTCUT_PROJECTION = arrayOf(
+        UserDictionary.Words._ID,
+        UserDictionary.Words.SHORTCUT,
     )
     private const val QUERY_SELECTION =
         "${UserDictionary.Words.SHORTCUT} IS NOT NULL AND ${UserDictionary.Words.SHORTCUT} != ''"
@@ -45,8 +65,42 @@ object PersonalShortcutExpander {
         val shortcut: String,
         val expansion: String,
         val locale: String? = null,
-        val frequency: Int = 250,
+        val frequency: Int = DEFAULT_FREQUENCY,
     )
+
+    @Serializable
+    data class ExportedShortcut(
+        val shortcut: String,
+        val expansion: String,
+        val locale: String?,
+        val frequency: Int,
+    )
+
+    data class QuickShortcutPrefill(
+        val shortcut: String = "",
+        val expansion: String = "",
+        val focusExpansion: Boolean = false,
+    )
+
+    enum class ShortcutValidationError {
+        EMPTY_SHORTCUT,
+        SHORTCUT_HAS_WHITESPACE,
+        SHORTCUT_TOO_LONG,
+        EMPTY_EXPANSION,
+        EXPANSION_TOO_LONG,
+        SAME_AS_SHORTCUT,
+    }
+
+    sealed class ValidationResult {
+        data class Valid(val shortcut: String, val expansion: String) : ValidationResult()
+        data class Invalid(val error: ShortcutValidationError) : ValidationResult()
+    }
+
+    sealed class UpsertResult {
+        data class Saved(val entry: ShortcutEntry, val wasUpdate: Boolean) : UpsertResult()
+        data class Invalid(val error: ShortcutValidationError) : UpsertResult()
+        data class Failure(val message: String?) : UpsertResult()
+    }
 
     data class ShortcutMatch(
         val originalTyped: String,
@@ -130,6 +184,292 @@ object PersonalShortcutExpander {
         if (testingOverride) return
         dirty = true
         reloadAsync(context)
+    }
+
+    /** Public alias for immediate non-blocking cache refresh after quick shortcut saves. */
+    @JvmStatic
+    fun refreshAsync(context: Context) {
+        markDirtyAndReloadAsync(context)
+    }
+
+    /**
+     * Resolves safe initial prefill fields for the Quick Shortcut sheet from the active editor:
+     * - Short single-word selection (no spaces, <= 20 chars) -> prefill `shortcut` and focus `expansion`.
+     * - Multi-word or longer selection -> prefill `expansion` and focus `shortcut`.
+     * - Otherwise active composing word (no spaces) -> prefill `shortcut` and focus `expansion`.
+     * - Empty context -> both empty, focus `shortcut`.
+     */
+    @JvmStatic
+    fun resolveQuickShortcutPrefill(
+        selectedText: CharSequence?,
+        composingWord: CharSequence?,
+    ): QuickShortcutPrefill {
+        val selected = selectedText?.toString()?.trim().orEmpty()
+        if (selected.isNotEmpty()) {
+            val isSingleShortWord = !selected.any { it.isWhitespace() } &&
+                selected.length <= MAX_SINGLE_WORD_PREFILL_LEN
+            return if (isSingleShortWord) {
+                QuickShortcutPrefill(shortcut = selected, expansion = "", focusExpansion = true)
+            } else {
+                QuickShortcutPrefill(
+                    shortcut = "",
+                    expansion = selected.take(MAX_EXPANSION_LEN),
+                    focusExpansion = false,
+                )
+            }
+        }
+        val composing = composingWord?.toString()?.trim().orEmpty()
+        if (composing.isNotEmpty() && !composing.any { it.isWhitespace() } && composing.length <= MAX_SHORTCUT_LEN) {
+            return QuickShortcutPrefill(shortcut = composing, expansion = "", focusExpansion = true)
+        }
+        return QuickShortcutPrefill()
+    }
+
+    /** Validates and normalizes user input before saving a shortcut pair. */
+    @JvmStatic
+    fun validateShortcutInput(rawShortcut: String?, rawExpansion: String?): ValidationResult {
+        val shortcut = rawShortcut?.trim().orEmpty()
+        val expansion = rawExpansion?.trim().orEmpty()
+        if (shortcut.isEmpty()) return ValidationResult.Invalid(ShortcutValidationError.EMPTY_SHORTCUT)
+        if (shortcut.any { it.isWhitespace() }) {
+            return ValidationResult.Invalid(ShortcutValidationError.SHORTCUT_HAS_WHITESPACE)
+        }
+        if (shortcut.length > MAX_SHORTCUT_LEN) {
+            return ValidationResult.Invalid(ShortcutValidationError.SHORTCUT_TOO_LONG)
+        }
+        if (expansion.isEmpty()) return ValidationResult.Invalid(ShortcutValidationError.EMPTY_EXPANSION)
+        if (expansion.length > MAX_EXPANSION_LEN) {
+            return ValidationResult.Invalid(ShortcutValidationError.EXPANSION_TOO_LONG)
+        }
+        if (shortcut == expansion) {
+            return ValidationResult.Invalid(ShortcutValidationError.SAME_AS_SHORTCUT)
+        }
+        return ValidationResult.Valid(shortcut = shortcut, expansion = expansion)
+    }
+
+    /** Returns an existing shortcut entry matching [rawShortcut] (case-insensitive), if present. */
+    @JvmStatic
+    @JvmOverloads
+    fun findExisting(
+        rawShortcut: String?,
+        activeLocale: Locale = VI_LOCALE,
+    ): ShortcutEntry? {
+        val trimmed = rawShortcut?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        val candidates = entriesByKey[normalizeShortcutKey(trimmed)] ?: return null
+        return selectBestEntry(candidates, activeLocale) ?: candidates.firstOrNull()
+    }
+
+    /**
+     * Inserts or updates a personal shortcut in [UserDictionary] (defaults to All languages so it
+     * expands immediately in Vietnamese and every enabled language), optimistically updates the
+     * in-memory snapshot, records recency, and triggers [refreshAsync].
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun upsertShortcut(
+        context: Context,
+        rawShortcut: String?,
+        rawExpansion: String?,
+        locale: Locale? = null,
+        frequency: Int = DEFAULT_FREQUENCY,
+    ): UpsertResult {
+        val validated = when (val check = validateShortcutInput(rawShortcut, rawExpansion)) {
+            is ValidationResult.Invalid -> return UpsertResult.Invalid(check.error)
+            is ValidationResult.Valid -> check
+        }
+        val appCtx = context.applicationContext ?: context
+        val key = normalizeShortcutKey(validated.shortcut)
+        val clampedFreq = frequency.coerceIn(0, 255)
+        val normalizedLocale = normalizeLocaleString(locale?.toString())
+        val savedEntry = ShortcutEntry(
+            shortcut = validated.shortcut,
+            expansion = validated.expansion,
+            locale = normalizedLocale,
+            frequency = clampedFreq,
+        )
+
+        val wasCached = entriesByKey.containsKey(key)
+        return try {
+            val existingIds = findMatchingUserDictionaryIds(appCtx, key)
+            val wasUpdate = wasCached || existingIds.isNotEmpty()
+            for (id in existingIds) {
+                appCtx.contentResolver.delete(
+                    UserDictionary.Words.CONTENT_URI,
+                    "${UserDictionary.Words._ID}=?",
+                    arrayOf(id.toString()),
+                )
+            }
+            UserDictionary.Words.addWord(
+                appCtx,
+                validated.expansion,
+                clampedFreq,
+                validated.shortcut,
+                locale,
+            )
+            applyOptimisticUpsert(key, savedEntry)
+            recordRecentShortcutKey(appCtx, key)
+            refreshAsync(appCtx)
+            UpsertResult.Saved(entry = savedEntry, wasUpdate = wasUpdate)
+        } catch (t: Throwable) {
+            Log.w(TAG, "Failed to upsert personal shortcut", t)
+            UpsertResult.Failure(t.message)
+        }
+    }
+
+    internal fun applyOptimisticUpsert(key: String, entry: ShortcutEntry) {
+        val updated = HashMap(entriesByKey)
+        updated[key] = listOf(entry)
+        entriesByKey = updated
+    }
+
+    private fun findMatchingUserDictionaryIds(context: Context, normalizedKey: String): List<Long> {
+        var cursor: Cursor? = null
+        return try {
+            cursor = context.contentResolver.query(
+                UserDictionary.Words.CONTENT_URI,
+                ID_SHORTCUT_PROJECTION,
+                QUERY_SELECTION,
+                null,
+                null,
+            ) ?: return emptyList()
+            val idIdx = cursor.getColumnIndex(UserDictionary.Words._ID)
+            val shortcutIdx = cursor.getColumnIndex(UserDictionary.Words.SHORTCUT)
+            if (idIdx < 0 || shortcutIdx < 0) return emptyList()
+            val ids = ArrayList<Long>(2)
+            while (cursor.moveToNext()) {
+                val sc = cursor.getString(shortcutIdx)?.trim() ?: continue
+                if (normalizeShortcutKey(sc) == normalizedKey) {
+                    ids.add(cursor.getLong(idIdx))
+                }
+            }
+            ids
+        } catch (t: Throwable) {
+            Log.w(TAG, "Unable to query existing shortcut IDs", t)
+            emptyList()
+        } finally {
+            runCatching { cursor?.close() }
+        }
+    }
+
+    private fun recordRecentShortcutKey(context: Context, normalizedKey: String) {
+        runCatching {
+            val prefs = context.prefs()
+            val current = prefs.getString(PREF_RECENT_SHORTCUTS, "")
+                .orEmpty()
+                .split('\n')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && it != normalizedKey }
+                .toMutableList()
+            current.add(0, normalizedKey)
+            val trimmed = current.take(MAX_RECENT_SHORTCUTS).joinToString("\n")
+            prefs.edit { putString(PREF_RECENT_SHORTCUTS, trimmed) }
+        }
+    }
+
+    /**
+     * Returns up to [limit] recently saved/updated shortcuts (falling back to cached shortcuts
+     * when fewer recent keys have been recorded yet).
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun getRecentShortcuts(
+        context: Context,
+        limit: Int = MAX_RECENT_SHORTCUTS,
+        activeLocale: Locale = VI_LOCALE,
+    ): List<ShortcutEntry> {
+        if (limit <= 0) return emptyList()
+        val index = entriesByKey
+        if (index.isEmpty()) return emptyList()
+        val result = ArrayList<ShortcutEntry>(limit)
+        val seenKeys = HashSet<String>(limit)
+
+        val recentKeys = runCatching {
+            context.prefs().getString(PREF_RECENT_SHORTCUTS, "")
+                .orEmpty()
+                .split('\n')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+        }.getOrDefault(emptyList())
+
+        for (key in recentKeys) {
+            if (result.size >= limit) break
+            val candidates = index[key] ?: continue
+            val best = selectBestEntry(candidates, activeLocale) ?: candidates.firstOrNull() ?: continue
+            if (seenKeys.add(key)) result.add(best)
+        }
+
+        if (result.size < limit) {
+            val remainingKeys = index.keys.filterNot { it in seenKeys }.sorted()
+            for (key in remainingKeys) {
+                if (result.size >= limit) break
+                val candidates = index[key] ?: continue
+                val best = selectBestEntry(candidates, activeLocale) ?: candidates.firstOrNull() ?: continue
+                if (seenKeys.add(key)) result.add(best)
+            }
+        }
+        return result
+    }
+
+    /** Loads all shortcuts fresh from [UserDictionary] for training dataset export. */
+    @JvmStatic
+    fun loadAllShortcutsForExport(context: Context): List<ShortcutEntry> {
+        if (!testingOverride) {
+            val fresh = queryAllShortcuts(context.applicationContext ?: context)
+            if (fresh != null) {
+                entriesByKey = buildIndex(fresh)
+                dirty = false
+                lastLoadedElapsedMs = android.os.SystemClock.elapsedRealtime()
+                return fresh
+            }
+        }
+        return entriesByKey.values.flatten()
+    }
+
+    /** Cleans, filters invalid rows, deduplicates, and sorts shortcuts deterministically for export. */
+    @JvmStatic
+    fun prepareShortcutsForExport(entries: List<ShortcutEntry>): List<ExportedShortcut> {
+        val deduped = LinkedHashMap<Pair<String, String?>, ExportedShortcut>(entries.size)
+        for (raw in entries) {
+            val shortcut = raw.shortcut.trim()
+            val expansion = raw.expansion.trim()
+            if (shortcut.isEmpty() || expansion.isEmpty()) continue
+            if (shortcut.any { it.isWhitespace() }) continue
+            if (shortcut.length > MAX_SHORTCUT_LEN || expansion.length > MAX_EXPANSION_LEN) continue
+            val normalizedLocale = normalizeLocaleString(raw.locale)
+            val dedupeKey = normalizeShortcutKey(shortcut) to normalizedLocale
+            val candidate = ExportedShortcut(
+                shortcut = shortcut,
+                expansion = expansion,
+                locale = normalizedLocale,
+                frequency = raw.frequency.coerceIn(0, 255),
+            )
+            val existing = deduped[dedupeKey]
+            if (existing == null || candidate.frequency >= existing.frequency) {
+                deduped[dedupeKey] = candidate
+            }
+        }
+        return deduped.values.sortedWith(
+            compareBy<ExportedShortcut> { it.shortcut.lowercase(Locale.ROOT) }
+                .thenBy { it.locale.orEmpty() }
+        )
+    }
+
+    /**
+     * Cleans, deduplicates, sorts deterministically, and serializes shortcuts into UTF-8 JSON
+     * containing `{ shortcut, expansion, locale, frequency }` records for training reuse.
+     */
+    @JvmStatic
+    fun serializeShortcutsToJson(entries: List<ShortcutEntry>): String {
+        return EXPORT_JSON.encodeToString(prepareShortcutsForExport(entries))
+    }
+
+    /** Returns the default training export file name `keyvn_shortcuts_YYYYMMDD.json`. */
+    @JvmStatic
+    @JvmOverloads
+    fun defaultExportFileName(nowMillis: Long = System.currentTimeMillis()): String {
+        val dateStamp = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date(nowMillis))
+        return "keyvn_shortcuts_$dateStamp.json"
     }
 
     /**

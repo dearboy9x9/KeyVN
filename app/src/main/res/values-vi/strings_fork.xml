@@ -14,6 +14,7 @@
     <string name="translate_swap_desc">Đảo chiều ngôn ngữ</string>
     <string name="translate_close_desc">Đóng thanh dịch</string>
     <string name="ai_proofread">AI Sửa chính tả</string>
+    <string name="quick_shortcut">Gõ tắt nhanh</string>
     <string name="settings_screen_ai_proofread">Trợ lý AI Gemini</string>
     <string name="settings_screen_ai_proofread_summary">Gemini API Key, mô hình AI &amp; nhấn đúp Space sửa câu</string>
     <string name="settings_category_ai_proofread">AI Sửa chính tả (Gemini)</string>
@@ -161,4 +162,33 @@
     <string name="live_preview_save">Lưu</string>
     <string name="live_preview_saved_toast">Đã lưu căn chỉnh bàn phím</string>
     <string name="live_preview_space_label">Tiếng Việt</string>
+
+    <!-- Gõ tắt nhanh & Xuất bộ dữ liệu huấn luyện -->
+    <string name="quick_shortcut_sheet_title">Gõ tắt nhanh</string>
+    <string name="quick_shortcut_sheet_subtitle">Gõ phím tắt rồi nhấn Cách để bung tức thì</string>
+    <string name="quick_shortcut_field_shortcut_label">Phím tắt / Gõ tắt</string>
+    <string name="quick_shortcut_field_shortcut_hint">VD: stk, đc, email</string>
+    <string name="quick_shortcut_field_expansion_label">Cụm từ thay thế</string>
+    <string name="quick_shortcut_field_expansion_hint">VD: Số tài khoản MB Bank 123456</string>
+    <string name="quick_shortcut_existing_notice">Đã tồn tại → hiện bung thành: \"%1$s\". Nhấn Cập nhật để ghi đè.</string>
+    <string name="quick_shortcut_recent_label">Phím tắt gần đây (chạm để sửa nhanh)</string>
+    <string name="quick_shortcut_action_cancel">Hủy</string>
+    <string name="quick_shortcut_action_save">Lưu</string>
+    <string name="quick_shortcut_action_update">Cập nhật</string>
+    <string name="quick_shortcut_close_desc">Đóng bảng gõ tắt nhanh</string>
+    <string name="quick_shortcut_error_empty_shortcut">Vui lòng nhập phím tắt</string>
+    <string name="quick_shortcut_error_whitespace">Phím tắt không được chứa dấu cách</string>
+    <string name="quick_shortcut_error_shortcut_too_long">Phím tắt quá dài (tối đa 64 ký tự)</string>
+    <string name="quick_shortcut_error_empty_expansion">Vui lòng nhập cụm từ thay thế</string>
+    <string name="quick_shortcut_error_expansion_too_long">Cụm từ thay thế quá dài (tối đa 1000 ký tự)</string>
+    <string name="quick_shortcut_error_same">Cụm từ thay thế phải khác phím tắt</string>
+    <string name="quick_shortcut_saved_toast">Đã lưu gõ tắt: %1$s → %2$s</string>
+    <string name="quick_shortcut_updated_toast">Đã cập nhật gõ tắt: %1$s → %2$s</string>
+    <string name="quick_shortcut_save_failed_toast">Không thể lưu phím tắt</string>
+
+    <string name="settings_item_export_shortcuts_title">Xuất bộ gõ tắt (.json)</string>
+    <string name="settings_item_export_shortcuts_summary">Xuất toàn bộ cặp gõ tắt chuẩn UTF-8 (.json) phục vụ sao lưu và huấn luyện</string>
+    <string name="export_shortcuts_success_toast">Đã xuất %1$d phím tắt thành công</string>
+    <string name="export_shortcuts_empty_toast">Đã xuất tệp rỗng (chưa có phím tắt nào)</string>
+    <string name="export_shortcuts_error_toast">Không thể xuất bộ gõ tắt: %1$s</string>
 </resources>

@@ -66,6 +66,7 @@ fun getCodeForToolbarKey(key: ToolbarKey) = Settings.getInstance().getCustomTool
     CLIPBOARD -> KeyCode.CLIPBOARD
     TRANSLATE -> KeyCode.TRANSLATE
     AI_PROOFREAD -> KeyCode.AI_PROOFREAD
+    QUICK_SHORTCUT -> KeyCode.QUICK_SHORTCUT
     NUMPAD -> KeyCode.NUMPAD
     DPAD -> KeyCode.DPAD
     UNDO -> KeyCode.UNDO
@@ -121,7 +122,7 @@ fun getCodeForToolbarKeyLongClick(key: ToolbarKey) = Settings.getInstance().getC
 
 // names need to be aligned with resources strings (using lowercase of key.name)
 enum class ToolbarKey {
-    VOICE, CLIPBOARD, TRANSLATE, AI_PROOFREAD, NUMPAD, DPAD, UNDO, REDO, SETTINGS, SELECT_ALL, SELECT_WORD, COPY, CUT, PASTE, ONE_HANDED, FLOATING, SPLIT,
+    VOICE, CLIPBOARD, TRANSLATE, AI_PROOFREAD, QUICK_SHORTCUT, NUMPAD, DPAD, UNDO, REDO, SETTINGS, SELECT_ALL, SELECT_WORD, COPY, CUT, PASTE, ONE_HANDED, FLOATING, SPLIT,
     INCOGNITO, AUTOCORRECT, CLEAR_CLIPBOARD, CLOSE_HISTORY, EMOJI, LEFT, RIGHT, UP, DOWN, WORD_LEFT, WORD_RIGHT,
     PAGE_UP, PAGE_DOWN, FULL_LEFT, FULL_RIGHT, PAGE_START, PAGE_END, BACKGROUND_GATHERING
 }
@@ -133,14 +134,14 @@ enum class ToolbarMode {
 val toolbarKeyStrings = entries.associateWithTo(EnumMap(ToolbarKey::class.java)) { it.toString().lowercase(Locale.US) }
 
 val defaultToolbarPref by lazy {
-    val default = listOf(SETTINGS, AI_PROOFREAD, TRANSLATE, VOICE, CLIPBOARD, UNDO, REDO, SELECT_WORD, COPY, PASTE, LEFT, RIGHT)
+    val default = listOf(SETTINGS, AI_PROOFREAD, QUICK_SHORTCUT, TRANSLATE, VOICE, CLIPBOARD, UNDO, REDO, SELECT_WORD, COPY, PASTE, LEFT, RIGHT)
     val others = entries.filterNot { it in default || it == CLOSE_HISTORY }
     default.joinToString(Separators.ENTRY) { it.name + Separators.KV + true } + Separators.ENTRY +
             others.joinToString(Separators.ENTRY) { it.name + Separators.KV + false }
 }
 
 val defaultPinnedToolbarPref by lazy {
-    val default = listOf(AI_PROOFREAD, TRANSLATE, CLIPBOARD, VOICE)
+    val default = listOf(AI_PROOFREAD, QUICK_SHORTCUT, TRANSLATE, CLIPBOARD, VOICE)
     val others = entries.filterNot { it in default || it == CLOSE_HISTORY }
     default.joinToString(Separators.ENTRY) { it.name + Separators.KV + true } + Separators.ENTRY +
             others.joinToString(Separators.ENTRY) { it.name + Separators.KV + false }
@@ -171,6 +172,13 @@ private fun upgradeToolbarPref(prefs: SharedPreferences, pref: String, default: 
         if (list.none { it.startsWith(keyWithSeparator) }) {
             if (keyName == AI_PROOFREAD.name && (pref == Settings.PREF_PINNED_TOOLBAR_KEYS || pref == Settings.PREF_TOOLBAR_KEYS)) {
                 list.add(0, "${keyWithSeparator}true")
+            } else if (keyName == QUICK_SHORTCUT.name && (pref == Settings.PREF_PINNED_TOOLBAR_KEYS || pref == Settings.PREF_TOOLBAR_KEYS)) {
+                val aiIndex = list.indexOfFirst { it.startsWith(AI_PROOFREAD.name + Separators.KV) }
+                if (aiIndex >= 0) {
+                    list.add(aiIndex + 1, "${keyWithSeparator}true")
+                } else {
+                    list.add(0, "${keyWithSeparator}true")
+                }
             } else {
                 list.add("${keyWithSeparator}false")
             }

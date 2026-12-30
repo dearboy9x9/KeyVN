@@ -114,6 +114,12 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
                 latinIME.triggerAiProofread(false)
                 return
             }
+            KeyCode.QUICK_SHORTCUT -> {
+                if (!Settings.getValues().mIsLocked) {
+                    latinIME.launchQuickShortcut()
+                }
+                return
+            }
             KeyCode.TOGGLE_INCOGNITO_MODE -> {
                 settings.toggleAlwaysIncognitoMode()
                 BackgroundGatheringCache.clear()

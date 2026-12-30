@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.settings.screens
 
+import android.content.Intent
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -38,6 +42,8 @@ import helium314.keyboard.latin.R
 import helium314.keyboard.latin.settings.Defaults
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.AiProofreadHelper
+import helium314.keyboard.latin.utils.ExecutorUtils
+import helium314.keyboard.latin.utils.IntentUtils
 import helium314.keyboard.latin.utils.Log
 import helium314.keyboard.latin.utils.NextScreenIcon
 import helium314.keyboard.latin.utils.SubtypeLocaleUtils.displayName
@@ -51,6 +57,7 @@ import helium314.keyboard.latin.utils.previewDark
 import helium314.keyboard.settings.SearchSettingsScreen
 import helium314.keyboard.settings.SettingsActivity
 import helium314.keyboard.settings.SettingsLocaleHelper
+import helium314.keyboard.settings.filePicker
 import helium314.keyboard.settings.initPreview
 import helium314.keyboard.settings.preferences.BackupRestoreDialogHost
 import helium314.keyboard.settings.ui.KeyVnCard
@@ -60,6 +67,7 @@ import helium314.keyboard.settings.ui.KeyVnSectionHeader
 import helium314.keyboard.settings.ui.KeyVnSettingsRow
 import helium314.keyboard.settings.ui.KeyVnSlidingPillTabs
 import helium314.keyboard.settings.ui.KeyVnSwitchRow
+import helium314.keyboard.viettelex.PersonalShortcutExpander
 import kotlin.math.roundToInt
 
 @Composable
@@ -351,6 +359,36 @@ private fun ClipboardDictionaryGroupCard(
     var autoExpandShortcuts by remember(storedAutoExpand) {
         mutableStateOf(storedAutoExpand)
     }
+    val exportShortcutsLauncher = filePicker { uri ->
+        val mainHandler = Handler(Looper.getMainLooper())
+        ExecutorUtils.getBackgroundExecutor(ExecutorUtils.KEYBOARD).execute {
+            try {
+                val entries = PersonalShortcutExpander.loadAllShortcutsForExport(ctx)
+                val prepared = PersonalShortcutExpander.prepareShortcutsForExport(entries)
+                val jsonPayload = PersonalShortcutExpander.serializeShortcutsToJson(entries)
+                val outputStream = ctx.contentResolver.openOutputStream(uri)
+                    ?: throw IllegalStateException("Cannot open output stream")
+                outputStream.use { os ->
+                    os.write(jsonPayload.toByteArray(Charsets.UTF_8))
+                    os.flush()
+                }
+                val toastMsg = if (prepared.isEmpty()) {
+                    ctx.getString(R.string.export_shortcuts_empty_toast)
+                } else {
+                    ctx.getString(R.string.export_shortcuts_success_toast, prepared.size)
+                }
+                mainHandler.post {
+                    Toast.makeText(ctx.applicationContext, toastMsg, Toast.LENGTH_SHORT).show()
+                }
+            } catch (t: Throwable) {
+                Log.w("MainSettingsScreen", "Failed to export personal shortcuts", t)
+                val errMsg = ctx.getString(R.string.export_shortcuts_error_toast, t.message ?: "I/O")
+                mainHandler.post {
+                    Toast.makeText(ctx.applicationContext, errMsg, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
 
     KeyVnSectionHeader(stringResource(R.string.settings_group_clipboard_dictionary))
     KeyVnCard {
@@ -367,6 +405,19 @@ private fun ClipboardDictionaryGroupCard(
             subtitle = stringResource(R.string.settings_item_shortcuts_learned_summary),
             iconRes = R.drawable.ic_dictionary,
             onClick = onClickPersonalDictionaries,
+            trailing = { NextScreenIcon() },
+        )
+        KeyVnCardDivider()
+        KeyVnSettingsRow(
+            title = stringResource(R.string.settings_item_export_shortcuts_title),
+            subtitle = stringResource(R.string.settings_item_export_shortcuts_summary),
+            iconRes = R.drawable.ic_share,
+            onClick = {
+                val intent = IntentUtils.getResolvableTypeIntent(ctx, "application/json")
+                    .setAction(Intent.ACTION_CREATE_DOCUMENT)
+                    .putExtra(Intent.EXTRA_TITLE, PersonalShortcutExpander.defaultExportFileName())
+                exportShortcutsLauncher.launch(intent)
+            },
             trailing = { NextScreenIcon() },
         )
         KeyVnCardDivider()

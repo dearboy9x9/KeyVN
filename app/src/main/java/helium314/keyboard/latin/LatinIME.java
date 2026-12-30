@@ -25,6 +25,7 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InlineSuggestion;
 import android.view.inputmethod.InlineSuggestionsRequest;
 import android.view.inputmethod.InlineSuggestionsResponse;
+import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodSubtype;
 
 import helium314.keyboard.accessibility.AccessibilityUtils;
@@ -79,7 +80,9 @@ import helium314.keyboard.latin.utils.SubtypeLocaleUtils;
 import helium314.keyboard.latin.utils.SubtypeSettings;
 import helium314.keyboard.latin.utils.SubtypeState;
 import helium314.keyboard.latin.utils.ToolbarMode;
+import helium314.keyboard.settings.QuickShortcutActivity;
 import helium314.keyboard.settings.SettingsActivity2;
+import helium314.keyboard.viettelex.PersonalShortcutExpander;
 import kotlin.Unit;
 
 import java.util.ArrayList;
@@ -1848,6 +1851,37 @@ public class LatinIME extends InputMethodService implements
         Log.d(EmojiSearchActivityKt.TAG, "before activity launch");
         startActivity(new Intent().setClass(this, EmojiSearchActivity.class)
                           .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_MULTIPLE_TASK));
+    }
+
+    public void launchQuickShortcut() {
+        final SettingsValues sv = mSettings.getCurrent();
+        final boolean isPassword = sv != null && sv.mInputAttributes != null && sv.mInputAttributes.mIsPasswordField;
+        CharSequence selectedText = null;
+        CharSequence composingWord = null;
+        if (!isPassword) {
+            try {
+                final InputConnection ic = getCurrentInputConnection();
+                if (ic != null) {
+                    selectedText = ic.getSelectedText(0);
+                }
+            } catch (Throwable ignored) {
+                selectedText = null;
+            }
+            composingWord = mInputLogic.getComposingWordForShortcut();
+        }
+        final PersonalShortcutExpander.QuickShortcutPrefill prefill =
+                PersonalShortcutExpander.resolveQuickShortcutPrefill(selectedText, composingWord);
+        final Intent intent = QuickShortcutActivity.createLaunchIntent(
+                this,
+                prefill.getShortcut(),
+                prefill.getExpansion(),
+                prefill.getFocusExpansion()
+        );
+        try {
+            startActivity(intent);
+        } catch (Throwable t) {
+            Log.w(TAG, "Unable to launch QuickShortcutActivity", t);
+        }
     }
 
     public boolean isEmojiSearch() {

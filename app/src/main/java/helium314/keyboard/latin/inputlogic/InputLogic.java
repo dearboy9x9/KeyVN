@@ -161,6 +161,14 @@ public final class InputLogic {
     }
 
     /**
+     * Returns the active composing word without mutating editor state, for quick-shortcut prefill.
+     */
+    @Nullable
+    public String getComposingWordForShortcut() {
+        return mWordComposer.isComposingWord() ? mWordComposer.getTypedWord() : null;
+    }
+
+    /**
      * Initializes the input logic for input in an editor.
      * <p>
      * Call this when input starts or restarts in some editor (typically, in onStartInputView).

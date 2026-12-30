@@ -25,6 +25,8 @@
 -keep class helium314.keyboard.viettelex.VietTelexSlipFixer { *; }
 -keep class helium314.keyboard.viettelex.VietTelexSlipFixer$* { *; }
 -keep class helium314.keyboard.viettelex.VietCommonSyllables { *; }
+-keep class helium314.keyboard.viettelex.PersonalShortcutExpander { *; }
+-keep class helium314.keyboard.viettelex.PersonalShortcutExpander$* { *; }
 -keep class helium314.keyboard.latin.ClipSnapshot { *; }
 -keep class helium314.keyboard.latin.DeletedClipSuppressor { *; }
 -keep class helium314.keyboard.latin.DeletedClipSuppressor$* { *; }
