@@ -617,6 +617,7 @@ public final class InputLogic {
             }
             currentEvent = currentEvent.getNextEvent();
         }
+        VietTelexHooks.afterCodeInput(mWordComposer, mConnection, processedEvent);
         if (!inputTransaction.didAutoCorrect() && processedEvent.getKeyCode() != KeyCode.SHIFT
                 && processedEvent.getKeyCode() != KeyCode.CAPS_LOCK
                 && processedEvent.getKeyCode() != KeyCode.SYMBOL_ALPHA
@@ -1272,7 +1273,8 @@ public final class InputLogic {
         // isComposingWord() may have changed since we stored wasComposing
         if (mWordComposer.isComposingWord()) {
             VietTelexHooks.finishBoundary(mWordComposer, mConnection, settingsValues, true);
-            if (settingsValues.mAutoCorrectEnabled && ! isInlineEmojiSearchAction()) {
+            if (settingsValues.mAutoCorrectEnabled && ! isInlineEmojiSearchAction()
+                    && !VietTelexHooks.hasPendingSlipFix(mWordComposer)) {
                 final String separator = shouldAvoidSendingCode ? LastComposedWord.NOT_A_SEPARATOR
                         : StringUtils.newSingleCodePointString(codePoint);
                 commitCurrentAutoCorrection(settingsValues, separator, handler);
@@ -1386,7 +1388,7 @@ public final class InputLogic {
         }
 
         VietTelexHooks.noteBoundaryCharacter(mWordComposer, codePoint, mConnection);
-        VietTelexHooks.recordSlipFixAfterSeparator(mWordComposer, codePoint);
+        VietTelexHooks.recordSlipFixAfterSeparator(mWordComposer, codePoint, mConnection, mLatinIME);
 
         inputTransaction.requireShiftUpdate(InputTransaction.SHIFT_UPDATE_NOW);
     }

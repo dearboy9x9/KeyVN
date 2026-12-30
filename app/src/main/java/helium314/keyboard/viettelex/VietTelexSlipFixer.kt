@@ -7,11 +7,11 @@ import com.viettelex.telexcore.SyllableValidator
 import java.util.Locale
 
 /**
- * 4-tier offline Vietnamese Telex key-slip recovery & offline sentence proofreader.
+ * 5-tier offline Vietnamese Telex key-slip recovery, personal typo-pair learning lookup,
+ * and offline sentence proofreader.
  *
- * Runs at word boundaries (Space / punctuation) in <2ms per word, selecting the lowest-cost
- * valid Vietnamese syllable (ranked by [VietCommonSyllables] frequency when multiple candidates
- * tie within the same tier):
+ * Priority at word boundaries (Space / punctuation) in <2ms per word:
+ * - Ignore List (skip immediately) -> Personal learned typo pairs -> Tiers 1–5:
  * - Tier 1 (Cost 1): Collapse doubled leading/trailing consonants (`ttrường` -> `trường`,
  *   `đượcc` -> `được`) and fix stray `w` slips (`vieetws` -> `viết`, `bietws` -> `biết`,
  *   `tieengws` -> `tiếng`, `khongwo` -> `không`).
@@ -22,12 +22,20 @@ import java.util.Locale
  * - Tier 4 (Cost 4): Recover `u+e+<tone>` / `o+e+<tone>` -> `w` (`tuej` -> `tự`, `suej` -> `sự`,
  *   `nuer` -> `nữ`) or substitute one character with a QWERTY neighbor (`ngyoiwf` -> `người`,
  *   `khpng` -> `không`), strictly gated by [VietCommonSyllables].
+ * - Tier 5 (Cost 5): Split two glued Vietnamese syllables when Space was missed (`đilàm` -> `đi làm`,
+ *   `khoongbieets` -> `không biết`, `làmviệc` -> `làm việc`) or slipped onto a bottom-row key
+ *   `v/b/n/m` (`hoomvnay` -> `hôm nay`, `khoongnbieets` -> `không biết`, `ănvcơm` -> `ăn cơm`,
+ *   `tôibđang` -> `tôi đang`), strictly protected against English/brand/tech words.
  */
 object VietTelexSlipFixer {
 
     private val VI_LOCALE = Locale("vi", "VN")
     private val TELEX_TONE_KEYS = setOf('s', 'f', 'r', 'x', 'j')
     private val TELEX_MARK_KEYS = setOf('s', 'f', 'r', 'x', 'j', 'w', 'd')
+    private val SPACE_SLIP_BOTTOM_KEYS = setOf('v', 'b', 'n', 'm')
+    private val TIER5_ENGLISH_ENDINGS = arrayOf(
+        "er", "or", "ar", "al", "ed", "ly", "ic", "ty", "ry", "us", "is", "um", "es",
+    )
 
     /** Valid Vietnamese ASCII onsets (excluding 'q' so qu+e words like quẻ/quế/quê are protected). */
     private val GROUP_B_ONSETS = listOf(
@@ -127,6 +135,31 @@ object VietTelexSlipFixer {
         "should", "about", "there", "their", "these", "those", "other", "water",
         "hello", "sorry", "thank", "thanks", "please", "money", "happy", "party",
         "coffee", "school", "office", "market", "system", "design", "format", "export",
+        // Brands, proper places & everyday English words guarded against Tier-5 space-splitting
+        "comment", "comments", "banner", "banners", "vietnam", "wechat", "hanoi", "saigon",
+        "danang", "samsung", "honor", "xiaomi", "huawei", "oppo", "vivo", "telegram",
+        "instagram", "whatsapp", "linkedin", "twitter", "reddit", "messenger", "chatgpt",
+        "deepseek", "copilot", "ubuntu", "firebase", "supabase", "vercel", "cloudflare",
+        "alibaba", "taobao", "alipay", "binance", "vnpay", "viettel", "vinaphone", "mobifone",
+        "tiki", "sendo", "number", "summer", "dinner", "manner", "corner", "master", "common",
+        "bacon", "canon", "lemon", "human", "roman", "melon", "demon", "salon", "bison",
+        "mason", "canvas", "campus", "bonus", "minus", "focus", "virus", "lotus", "nexus",
+        "moment", "element", "document", "argument", "segment", "channel", "connect", "content",
+        "concept", "contact", "context", "control", "confirm", "console", "convert", "company",
+        "compare", "compact", "compile", "compose", "compute", "command", "combine", "combat",
+        "cabinet", "calendar", "manager", "minimal", "seminar", "similar", "vitamin", "internet",
+        "internal", "cancel", "camel", "panel", "hotel", "motel", "novel", "label", "towel",
+        "vowel", "travel", "marvel", "barrel", "tunnel", "funnel", "parcel", "portal", "mental",
+        "dental", "rental", "annual", "casual", "visual", "actual", "virtual", "mutual",
+        "normal", "formal", "modern", "golden", "garden", "burden", "border", "barber",
+        "timber", "bumper", "vendor", "senior", "junior", "mentor", "doctor", "editor",
+        "author", "factor", "sector", "vector", "center", "hunter", "bitter", "butter",
+        "matter", "letter", "better", "sister", "mister", "poster", "roster", "tester",
+        "dealer", "header", "leader", "reader", "holder", "killer", "seller", "boiler",
+        "cooler", "roller", "helper", "silver", "super", "paper", "tiger", "river", "liver",
+        "mother", "father", "brother", "rather", "gather", "bother", "either", "neither",
+        "together", "another", "however", "forever", "cartoon", "balloon", "monsoon",
+        "bedroom", "boomer", "booster",
     )
 
     private val ENGLISH_CONSONANT_CLUSTERS = arrayOf(
@@ -191,14 +224,18 @@ object VietTelexSlipFixer {
     }
 
     /**
-     * Attempts 4-tier offline recovery for a broken Telex word at word boundary.
+     * Attempts offline recovery for a broken Telex word at word boundary.
+     *
+     * Priority: Ignore List (skip) -> Learned Personal Typo Pairs -> Tiers 1–4 -> Tier 5 (space-split).
      *
      * @param rawKeystrokes Raw keystrokes typed for the word (or the word itself when proofreading offline).
      * @param committedWord The word produced by TelexEngine before slip fixing (defaults to [rawKeystrokes]).
      * @param isSentenceStart Whether the word starts a sentence (protects mid-sentence capitalized proper nouns).
      * @param settings Optional VietTelex settings snapshot.
      * @param ignoredWords Personal self-learned whitelist (defaults to [VietTelexSettings.ignoredWords]).
-     * @return The corrected Vietnamese syllable preserving original capitalization, or `null` if untouched.
+     * @param personalTypoPairs Personal learned typo pairs (defaults to [VietTelexSettings.personalTypoPairs]).
+     * @return The corrected Vietnamese syllable (or 2-word split from Tier 5) preserving original capitalization,
+     *         or `null` if untouched.
      */
     @JvmStatic
     @JvmOverloads
@@ -208,9 +245,10 @@ object VietTelexSlipFixer {
         isSentenceStart: Boolean = true,
         settings: VietTelexSettings.Values? = VietTelexSettings.current,
         ignoredWords: Set<String> = VietTelexSettings.ignoredWords,
+        personalTypoPairs: Map<String, String> = VietTelexSettings.personalTypoPairs,
     ): String? {
         val surface = committedWord.ifEmpty { rawKeystrokes }
-        if (surface.length !in 2..14 || rawKeystrokes.length !in 2..14) return null
+        if (surface.length !in 2..20 || rawKeystrokes.length !in 2..20) return null
 
         // Only operate on pure alphabetic words (protects digits like 150k, 5.992, URLs, emails, symbols).
         if (!surface.all { it.isLetter() } || !rawKeystrokes.all { it.isLetter() }) return null
@@ -218,7 +256,7 @@ object VietTelexSlipFixer {
         val lowerSurface = surface.lowercase(VI_LOCALE)
         val lowerRaw = rawKeystrokes.lowercase(VI_LOCALE)
 
-        // 1. Personal learned whitelist (from >= 2 instant-undo actions).
+        // 1. Personal learned whitelist (from >= 2 instant-undo actions) — highest priority.
         if (lowerSurface in ignoredWords || lowerRaw in ignoredWords) return null
 
         // 2. If already a 100% valid standard Vietnamese syllable, never alter it.
@@ -238,46 +276,59 @@ object VietTelexSlipFixer {
         if (hasMixedInternalCaps(surface) || hasMixedInternalCaps(rawKeystrokes)) return null
         if (!isSentenceStart && surface[0].isUpperCase()) return null
 
-        // 5. Protect common chat abbreviations.
+        // 5. Personal learned typo pairs (priority right after Ignore List, before Tiers 1–5).
+        val learnedTarget = personalTypoPairs[lowerSurface] ?: personalTypoPairs[lowerRaw]
+        if (learnedTarget != null && learnedTarget != lowerSurface) {
+            return applyOriginalCase(learnedTarget, surface)
+        }
+
+        // 6. Protect common chat abbreviations.
         if (lowerSurface in PROTECTED_CHAT_ABBREVIATIONS || lowerRaw in PROTECTED_CHAT_ABBREVIATIONS) return null
 
-        // 6. Protect English words & English morphological patterns (only for pure ASCII inputs without VN diacritics).
+        // 7. Protect English words & English morphological patterns (only for pure ASCII inputs without VN diacritics).
         val hasVnDiacritic = hasVietnameseUnicodeChar(surface)
         if (!hasVnDiacritic && (isProtectedEnglish(lowerSurface) || isProtectedEnglish(lowerRaw))) {
             return null
         }
 
-        val preferRawAscii = rawKeystrokes.all { it.code < 128 }
-        val asciiTelex = if (preferRawAscii && rawKeystrokes != surface) {
-            rawKeystrokes
-        } else {
-            unicodeToTelex(surface)
+        if (surface.length <= 14 && rawKeystrokes.length <= 14) {
+            val preferRawAscii = rawKeystrokes.all { it.code < 128 }
+            val asciiTelex = if (preferRawAscii && rawKeystrokes != surface) {
+                rawKeystrokes
+            } else {
+                unicodeToTelex(surface)
+            }
+
+            // ---- Tier 1 (Cost 1): Doubled leading/trailing consonants & stray 'w' slips ----
+            fixTier1(surface, lowerSurface, rawKeystrokes, lowerRaw, settings)?.let {
+                return applyOriginalCase(it, surface)
+            }
+
+            // ---- Tier 2 (Cost 2): Adjacent character transposition (2-thumb rhythm slip) ----
+            fixTier2(surface, rawKeystrokes, asciiTelex, settings)?.let {
+                return applyOriginalCase(it, surface)
+            }
+
+            // ---- High-precision Telex w->e slip (u+e+<tone> / o+e+<tone>) before Tier 3 delete ----
+            // Prevents Tier 3 from deleting 'e' (adjacent to 'r'/'s') in tuej/tues/tuer -> tủ/tú instead of tự/tứ/tử.
+            val ueSource = if (lowerRaw.all { it.code < 128 }) lowerRaw else asciiTelex.lowercase(VI_LOCALE)
+            fixGroupUeOe(ueSource, settings)?.let {
+                return applyOriginalCase(it, surface)
+            }
+
+            // ---- Tier 3 (Cost 3): Delete 1 QWERTY-adjacent stray character ----
+            fixTier3(surface, rawKeystrokes, asciiTelex, settings)?.let {
+                return applyOriginalCase(it, surface)
+            }
+
+            // ---- Tier 4 (Cost 4): 1 QWERTY neighbor substitution (strictly common syllables) ----
+            fixTier4(surface, lowerSurface, rawKeystrokes, lowerRaw, asciiTelex, settings)?.let {
+                return applyOriginalCase(it, surface)
+            }
         }
 
-        // ---- Tier 1 (Cost 1): Doubled leading/trailing consonants & stray 'w' slips ----
-        fixTier1(surface, lowerSurface, rawKeystrokes, lowerRaw, settings)?.let {
-            return applyOriginalCase(it, surface)
-        }
-
-        // ---- Tier 2 (Cost 2): Adjacent character transposition (2-thumb rhythm slip) ----
-        fixTier2(surface, rawKeystrokes, asciiTelex, settings)?.let {
-            return applyOriginalCase(it, surface)
-        }
-
-        // ---- High-precision Telex w->e slip (u+e+<tone> / o+e+<tone>) before Tier 3 delete ----
-        // Prevents Tier 3 from deleting 'e' (adjacent to 'r'/'s') in tuej/tues/tuer -> tủ/tú instead of tự/tứ/tử.
-        val ueSource = if (lowerRaw.all { it.code < 128 }) lowerRaw else asciiTelex.lowercase(VI_LOCALE)
-        fixGroupUeOe(ueSource, settings)?.let {
-            return applyOriginalCase(it, surface)
-        }
-
-        // ---- Tier 3 (Cost 3): Delete 1 QWERTY-adjacent stray character ----
-        fixTier3(surface, rawKeystrokes, asciiTelex, settings)?.let {
-            return applyOriginalCase(it, surface)
-        }
-
-        // ---- Tier 4 (Cost 4): 1 QWERTY neighbor substitution (strictly common syllables) ----
-        fixTier4(surface, lowerSurface, rawKeystrokes, lowerRaw, asciiTelex, settings)?.let {
+        // ---- Tier 5 (Cost 5): Space-splitting (missing Space or bottom-row v/b/n/m slip) ----
+        fixTier5(lowerSurface, lowerRaw, hasVnDiacritic, settings)?.let {
             return applyOriginalCase(it, surface)
         }
 
@@ -441,6 +492,8 @@ object VietTelexSlipFixer {
             if (len < 3) return
             for (i in 0 until len) {
                 val ch = src[i]
+                // Never strip a word's sole initial consonant before a vowel (e.g. "koong" -> "ông").
+                if (i == 0 && !isVowelChar(ch) && isVowelChar(src[1])) continue
                 val chKey = baseAsciiChar(ch) ?: continue
                 val prevKey = if (i > 0) baseAsciiChar(src[i - 1]) else null
                 val nextKey = if (i + 1 < len) baseAsciiChar(src[i + 1]) else null
@@ -529,6 +582,7 @@ object VietTelexSlipFixer {
                     if (direct != null
                         && direct.codePointCount(0, direct.length) >= 2
                         && VietCommonSyllables.isCommon(direct)
+                        && (i > 0 || isVowelChar(ch) || VietCommonSyllables.frequency(direct) >= 200)
                     ) {
                         candidates.add(direct)
                     } else if (nb == 'a' || nb == 'e' || nb == 'o') {
@@ -538,6 +592,7 @@ object VietTelexSlipFixer {
                         if (circ != null
                             && circ.codePointCount(0, circ.length) >= 2
                             && VietCommonSyllables.isCommon(circ)
+                            && (i > 0 || isVowelChar(ch) || VietCommonSyllables.frequency(circ) >= 200)
                         ) {
                             candidates.add(circ)
                         }
@@ -547,6 +602,295 @@ object VietTelexSlipFixer {
         }
 
         return pickBestCandidate(candidates)
+    }
+
+    /**
+     * Tier 5 (Cost 5):
+     * Split a glued 2-word Vietnamese token when Space was missed (`đilàm` -> `đi làm`,
+     * `khoongbieets` -> `không biết`, `làmviệc` -> `làm việc`) or slipped onto a bottom-row
+     * key `v/b/n/m` (`hoomvnay` -> `hôm nay`, `khoongnbieets` -> `không biết`, `ănvcơm` -> `ăn cơm`,
+     * `tôibđang` -> `tôi đang`).
+     *
+     * Prefers zero-deletion missing-Space splits (Phase 5A) over bottom-row key replacement
+     * (Phase 5B), and enforces strict common-syllable + strong-Vietnamese-signal gating to prevent
+     * false splits on English/brand/tech words.
+     */
+    private data class Tier5Candidate(
+        val left: String,
+        val right: String,
+        val strongSignals: Int,
+        val minFreq: Int,
+        val sumFreq: Int,
+    )
+
+    private fun fixTier5(
+        lowerSurface: String,
+        lowerRaw: String,
+        hasVnDiacritic: Boolean,
+        settings: VietTelexSettings.Values?,
+    ): String? {
+        val sources = buildList {
+            if (lowerSurface.length in 4..20) add(lowerSurface)
+            if (lowerRaw != lowerSurface && lowerRaw.length in 4..20 && lowerRaw.all { it.code < 128 }) {
+                add(lowerRaw)
+            }
+        }
+        if (sources.isEmpty()) return null
+
+        // Phase 5A: Missing Space (insert 1 space, preserving every typed character).
+        val insertCandidates = ArrayList<Tier5Candidate>(4)
+        for (src in sources) {
+            val srcHasVn = hasVnDiacritic && hasVietnameseUnicodeChar(src)
+            for (splitIdx in 2..(src.length - 2)) {
+                val rawLeft = src.substring(0, splitIdx)
+                val rawRight = src.substring(splitIdx)
+                evaluateTier5Pair(src, srcHasVn, rawLeft, rawRight, settings)?.let {
+                    insertCandidates.add(it)
+                }
+            }
+        }
+        pickBestTier5Candidate(insertCandidates)?.let { return "${it.left} ${it.right}" }
+
+        // Phase 5B: Bottom-row key (v, b, n, m) slipped instead of Space.
+        val slipCandidates = ArrayList<Tier5Candidate>(4)
+        for (src in sources) {
+            if (src.length < 5) continue
+            val srcHasVn = hasVnDiacritic && hasVietnameseUnicodeChar(src)
+            for (mid in 2..(src.length - 3)) {
+                if (src[mid] !in SPACE_SLIP_BOTTOM_KEYS) continue
+                val rawLeft = src.substring(0, mid)
+                val rawRight = src.substring(mid + 1)
+                evaluateTier5Pair(src, srcHasVn, rawLeft, rawRight, settings)?.let {
+                    slipCandidates.add(it)
+                }
+            }
+        }
+        pickBestTier5Candidate(slipCandidates)?.let { return "${it.left} ${it.right}" }
+
+        return null
+    }
+
+    private fun evaluateTier5Pair(
+        fullSrc: String,
+        srcHasVnUnicode: Boolean,
+        rawLeft: String,
+        rawRight: String,
+        settings: VietTelexSettings.Values?,
+    ): Tier5Candidate? {
+        val left = resolveTier5Half(rawLeft, settings) ?: return null
+        val right = resolveTier5Half(rawRight, settings) ?: return null
+
+        if (left.codePointCount(0, left.length) < 2 || right.codePointCount(0, right.length) < 2) {
+            return null
+        }
+        if (!VietCommonSyllables.isCommon(left) || !VietCommonSyllables.isCommon(right)) {
+            return null
+        }
+
+        val leftStrong = hasStrongTier5VnSignal(rawLeft, left)
+        val rightStrong = hasStrongTier5VnSignal(rawRight, right)
+        val strongSignals = (if (leftStrong) 1 else 0) + (if (rightStrong) 1 else 0)
+
+        if (!srcHasVnUnicode) {
+            // Pure ASCII input: require at least one unmistakable Vietnamese Telex signal so
+            // everyday English words (e.g. "bacon", "lemon", "banner", "number", "vietnam") never split.
+            if (strongSignals == 0) return null
+
+            val eitherHasBaseDiacritic = hasBaseDiacritic(left) || hasBaseDiacritic(right)
+            val eitherHasNonEnglishTone = hasNonEnglishTelexTone(rawLeft, left) || hasNonEnglishTelexTone(rawRight, right)
+            if (TIER5_ENGLISH_ENDINGS.any { fullSrc.endsWith(it) } && !eitherHasBaseDiacritic && !eitherHasNonEnglishTone) {
+                return null
+            }
+            // Guard English -er/-or/-ar/-as tail turning into weak 1-tone syllable unless the other half has a strong VN base diacritic.
+            if (isWeakEnglishEndingHalf(rawRight, right) && !hasBaseDiacritic(left)) {
+                return null
+            }
+        }
+
+        val freqL = VietCommonSyllables.frequency(left)
+        val freqR = VietCommonSyllables.frequency(right)
+        return Tier5Candidate(
+            left = left,
+            right = right,
+            strongSignals = strongSignals,
+            minFreq = minOf(freqL, freqR),
+            sumFreq = freqL + freqR,
+        )
+    }
+
+    private fun resolveTier5Half(rawPart: String, settings: VietTelexSettings.Values?): String? {
+        if (rawPart.length !in 2..14) return null
+        if (hasVietnameseUnicodeChar(rawPart)) {
+            if (isValidVietnameseSyllable(rawPart)) return rawPart
+            return composeStrict(unicodeToTelex(rawPart), settings)
+        }
+        // Pure ASCII half: compose via Telex FIRST so loanword-rime collisions like "khoong"
+        // (valid under SyllableValidator due to "xoong"/"boong") properly compose to "không".
+        return composeStrict(rawPart, settings)
+            ?: if (isValidVietnameseSyllable(rawPart)) rawPart else null
+    }
+
+    private fun hasStrongTier5VnSignal(rawPart: String, composedPart: String): Boolean {
+        if (hasVietnameseUnicodeChar(rawPart)) return true
+        if (hasBaseDiacritic(composedPart)) return true
+        return hasNonEnglishTelexTone(rawPart, composedPart)
+    }
+
+    private fun hasNonEnglishTelexTone(rawPart: String, composedPart: String): Boolean {
+        val tone = extractTone(composedPart) ?: return false
+        if (tone == 'j') return true
+        if (isWeakEnglishEndingHalf(rawPart, composedPart)) return false
+        if (tone == 'f' || tone == 'x') return true
+        if (tone == 'r') {
+            // Non-English Telex 'r' after consonant coda or vowel cluster (e.g. camr -> cảm, hoir -> hỏi, cuar -> của)
+            val rIdx = rawPart.lastIndexOf('r')
+            if (rIdx >= 2) {
+                val prev = rawPart[rIdx - 1]
+                if (prev !in "aeiou") return true // consonant coda + r (e.g. camr, banr, nhar? no, n/m/g/h/y)
+                if (rawPart[rIdx - 2] in "aeiou") return true // vowel cluster + r (e.g. cuar, hoir, baor)
+            }
+        }
+        return false
+    }
+
+    private fun isWeakEnglishEndingHalf(rawPart: String, composedPart: String): Boolean {
+        if (hasVietnameseUnicodeChar(rawPart) || hasBaseDiacritic(composedPart)) return false
+        val tone = extractTone(composedPart) ?: return false
+        if (rawPart.length < 3 || rawPart.last() != tone) return false
+        val penult = rawPart[rawPart.length - 2]
+        // Single vowel + s/r/f/x at end looks like English -er/-or/-ar/-as/-es/-os/-ex/-ox
+        return penult in "aeiou" && (rawPart.length < 4 || rawPart[rawPart.length - 3] !in "aeiou")
+    }
+
+    private fun pickBestTier5Candidate(candidates: List<Tier5Candidate>): Tier5Candidate? {
+        if (candidates.isEmpty()) return null
+        return candidates.maxWithOrNull(
+            compareBy<Tier5Candidate>(
+                { it.strongSignals },
+                { it.minFreq },
+                { it.sumFreq },
+            )
+        )
+    }
+
+    // =========================================================================
+    // Personal Typo-Pair Learning Validation
+    // =========================================================================
+
+    /**
+     * Checks whether a committed word that was NOT auto-fixed is eligible to be tracked as a
+     * `rawWrong` candidate for Personal Typo-Pair Learning.
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun isCandidateRawWrongForLearning(
+        committedWord: String,
+        rawKeystrokes: String? = null,
+        ignoredWords: Set<String> = VietTelexSettings.ignoredWords,
+    ): Boolean {
+        if (committedWord.length !in 2..14) return false
+        if (!committedWord.all { it.isLetter() }) return false
+        val lower = committedWord.lowercase(VI_LOCALE)
+        val lowerRaw = rawKeystrokes?.lowercase(VI_LOCALE)
+        if (lower in ignoredWords || (lowerRaw != null && lowerRaw in ignoredWords)) return false
+        if (isValidVietnameseSyllable(committedWord)) return false
+        if (isAllCapsWord(committedWord) || hasMixedInternalCaps(committedWord)) return false
+        if (lower in PROTECTED_CHAT_ABBREVIATIONS || (lowerRaw != null && lowerRaw in PROTECTED_CHAT_ABBREVIATIONS)) {
+            return false
+        }
+        val hasVn = hasVietnameseUnicodeChar(committedWord)
+        if (!hasVn && (isProtectedEnglish(lower) || (lowerRaw != null && isProtectedEnglish(lowerRaw)))) {
+            return false
+        }
+        return true
+    }
+
+    /**
+     * Validates that (`rawWrong` -> `correctedWord`) is a genuine typo correction rather than the
+     * user simply changing their mind to write an unrelated word.
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun isValidPersonalTypoPair(
+        rawWrong: String,
+        correctedWord: String,
+        ignoredWords: Set<String> = VietTelexSettings.ignoredWords,
+    ): Boolean {
+        if (rawWrong.length !in 2..14 || correctedWord.length !in 2..14) return false
+        if (!rawWrong.all { it.isLetter() } || !correctedWord.all { it.isLetter() }) return false
+        val rawLower = rawWrong.lowercase(VI_LOCALE)
+        val corrLower = correctedWord.lowercase(VI_LOCALE)
+        if (rawLower == corrLower) return false
+        if (!isCandidateRawWrongForLearning(rawWrong, ignoredWords = ignoredWords)) return false
+        if (!isValidVietnameseSyllable(correctedWord)) return false
+        if (kotlin.math.abs(rawLower.length - corrLower.length) > 2) return false
+
+        val surfaceDist = damerauLevenshtein(rawLower, corrLower)
+        val rawLoose = if (rawLower.all { it.code < 128 }) composeLoose(rawLower) else rawLower
+        val looseSurfaceDist = if (rawLoose != rawLower) damerauLevenshtein(rawLoose, corrLower) else surfaceDist
+        val rawTelex = if (rawLower.all { it.code < 128 }) rawLower else unicodeToTelex(rawLower)
+        val corrTelex = unicodeToTelex(corrLower)
+        val telexDist = damerauLevenshtein(rawTelex, corrTelex)
+        val baseDist = damerauLevenshtein(
+            stripAllVietnameseDiacritics(rawLoose),
+            stripAllVietnameseDiacritics(corrLower),
+        )
+
+        val maxLen = maxOf(rawLower.length, corrLower.length)
+        val primaryDist = minOf(surfaceDist, looseSurfaceDist, telexDist)
+        if (primaryDist <= 2) {
+            if (maxLen <= 3 && primaryDist > 1) return false
+            return primaryDist < maxLen
+        }
+        // Also allow pure diacritic/tone omission (e.g. "duoc" -> "được", baseDist = 0, or "nguo" -> "người", baseDist = 1)
+        return baseDist <= 1 && baseDist < maxLen
+    }
+
+    private fun composeLoose(rawAscii: String): String {
+        val engine = VietTelexCombiner.createTrialEngine(null).apply {
+            freeMarking = true
+            simpleTelex = true
+            liveSpellCheck = false
+            eagerEnglishRestore = false
+            contextualEnglish = false
+            teencode = false
+        }
+        for (ch in rawAscii) engine.feed(ch)
+        return engine.composed.lowercase(VI_LOCALE)
+    }
+
+    internal fun damerauLevenshtein(a: String, b: String): Int {
+        val m = a.length
+        val n = b.length
+        if (m == 0) return n
+        if (n == 0) return m
+        val dp = Array(m + 1) { IntArray(n + 1) }
+        for (i in 0..m) dp[i][0] = i
+        for (j in 0..n) dp[0][j] = j
+        for (i in 1..m) {
+            for (j in 1..n) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                var best = minOf(
+                    dp[i - 1][j] + 1,
+                    dp[i][j - 1] + 1,
+                    dp[i - 1][j - 1] + cost,
+                )
+                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) {
+                    best = minOf(best, dp[i - 2][j - 2] + 1)
+                }
+                dp[i][j] = best
+            }
+        }
+        return dp[m][n]
+    }
+
+    private fun stripAllVietnameseDiacritics(lower: String): String {
+        val sb = StringBuilder(lower.length)
+        for (ch in lower) {
+            val d = VN_CHAR_MAP[ch]
+            sb.append(d?.base ?: ch)
+        }
+        return sb.toString()
     }
 
     /**
@@ -865,10 +1209,11 @@ object VietTelexSlipFixer {
     private val SPACE_BEFORE_PUNCT_REGEX = Regex("""[ \t]+([,\.\?!;:])(?=\s|$|["'”’\)\]}]|[\r\n])""")
 
     /**
-     * Offline sentence-level proofreader powered by the 4-tier [VietTelexSlipFixer]:
+     * Offline sentence-level proofreader powered by the 5-tier [VietTelexSlipFixer]:
      * - Preserves URLs, emails, numbers/decimals/thousands (`5.992`, `150k`), math expressions,
      *   emojis, brackets, punctuation, and newlines.
-     * - Fixes broken Vietnamese Telex words while respecting all protected lists and [ignoredWords].
+     * - Fixes broken Vietnamese Telex words while respecting all protected lists, [ignoredWords],
+     *   and learned [personalTypoPairs].
      * - Normalizes repeated spaces and removes stray spaces before `, . ? ! ; :`.
      * - Auto-capitalizes start of paragraph and first letter after `. ! ?` + space.
      */
@@ -878,6 +1223,7 @@ object VietTelexSlipFixer {
         text: String,
         settings: VietTelexSettings.Values? = VietTelexSettings.current,
         ignoredWords: Set<String> = VietTelexSettings.ignoredWords,
+        personalTypoPairs: Map<String, String> = VietTelexSettings.personalTypoPairs,
     ): String {
         if (text.isBlank()) return text
 
@@ -917,6 +1263,7 @@ object VietTelexSlipFixer {
                         isSentenceStart = atSentenceStart,
                         settings = settings,
                         ignoredWords = ignoredWords,
+                        personalTypoPairs = personalTypoPairs,
                     ) ?: token
                 } else {
                     token

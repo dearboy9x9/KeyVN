@@ -146,40 +146,188 @@ object VietTelexHooks {
         wordComposer.setAutoCorrection(null)
     }
 
+    /** Returns true if [finishBoundary] just applied a slip fix or personal typo-pair fix. */
+    @JvmStatic
+    fun hasPendingSlipFix(wordComposer: WordComposer): Boolean =
+        wordComposer.vietTelexCombiner?.lastSlipFix != null
+
     /**
-     * Promotes the just-applied slip fix into a one-shot pending undo state when committed by Space.
-     * Any other separator clears the pending undo state.
+     * Promotes the just-applied slip fix into a one-shot pending undo state when committed by Space,
+     * and drives natural delete-and-retype Personal Typo-Pair Learning on Space boundaries.
+     * Any other separator clears both pending undo and personal-learning tracker state.
      */
     @JvmStatic
-    fun recordSlipFixAfterSeparator(wordComposer: WordComposer, codePoint: Int) {
+    @JvmOverloads
+    fun recordSlipFixAfterSeparator(
+        wordComposer: WordComposer,
+        codePoint: Int,
+        connection: RichInputConnection? = null,
+        context: Context? = null,
+    ) {
         val vt = wordComposer.vietTelexCombiner ?: return
         val record = vt.lastSlipFix
+        val committedWord = vt.lastCommittedWord
+        val committedRaw = vt.lastCommittedRaw
         vt.lastSlipFix = null
-        if (record != null && codePoint == helium314.keyboard.latin.common.Constants.CODE_SPACE) {
+        vt.lastCommittedWord = null
+        vt.lastCommittedRaw = null
+
+        if (codePoint != helium314.keyboard.latin.common.Constants.CODE_SPACE) {
+            vt.pendingSlipUndo = null
+            vt.personalLearnState = null
+            return
+        }
+
+        if (record != null) {
             vt.pendingSlipUndo = VietTelexCombiner.PendingSlipUndo(
                 originalWord = record.originalWord,
                 fixedWord = record.fixedWord,
                 separator = " ",
             )
-        } else {
-            vt.pendingSlipUndo = null
+            vt.personalLearnState = null
+            return
+        }
+
+        vt.pendingSlipUndo = null
+        val prevState = vt.personalLearnState
+        vt.personalLearnState = null
+
+        // If user just finished deleting a previous broken word and retyped a replacement + Space:
+        if (prevState != null
+            && prevState.stage == VietTelexCombiner.PersonalLearnStage.DELETED_AWAITING_REPLACEMENT
+            && committedWord != null
+            && context != null
+            && (connection == null || matchesAnchorAfterCommit(connection, prevState, committedWord))
+            && VietTelexSlipFixer.isValidPersonalTypoPair(prevState.rawWrong, committedWord)
+        ) {
+            VietTelexSettings.recordPersonalTypoObservation(
+                context.prefs(),
+                prevState.rawWrong,
+                committedWord,
+            )
+            return
+        }
+
+        // Otherwise, start watching if this Space-committed word was an unfixed broken word.
+        if (committedWord != null
+            && connection != null
+            && (VietTelexSettings.current?.telexSlipFix ?: VietTelexSettings.DEFAULT)
+            && VietTelexSlipFixer.isCandidateRawWrongForLearning(committedWord, committedRaw)
+        ) {
+            val (wordStartPos, anchor) = captureWordStartAnchor(connection, committedWord, trailingSeparatorLen = 1)
+            vt.personalLearnState = VietTelexCombiner.PersonalLearnState(
+                stage = VietTelexCombiner.PersonalLearnStage.JUST_COMMITTED_SPACE,
+                rawWrong = committedWord,
+                wordStartPos = wordStartPos,
+                anchorBeforeWord = anchor,
+            )
         }
     }
 
-    /** Clears any pending 1-backspace slip undo state. */
+    /**
+     * Tracks Backspace deletion and subsequent retyping in [InputLogic.onCodeInput] for
+     * Personal Typo-Pair Learning without interfering with normal editing or cursor movement.
+     */
+    @JvmStatic
+    fun afterCodeInput(wordComposer: WordComposer, connection: RichInputConnection, event: Event) {
+        val vt = wordComposer.vietTelexCombiner ?: return
+        val state = vt.personalLearnState ?: return
+        val keyCode = event.keyCode
+        if (keyCode == helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode.SHIFT
+            || keyCode == helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode.CAPS_LOCK
+            || keyCode == helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode.ALPHA
+            || keyCode == helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode.SYMBOL
+            || keyCode == helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode.SYMBOL_ALPHA
+        ) {
+            return
+        }
+
+        if (keyCode == helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode.DELETE
+            || keyCode == helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode.DELETE_WORD
+        ) {
+            if (connection.hasSelection()) {
+                vt.personalLearnState = null
+                return
+            }
+            val cursorEnd = connection.expectedSelectionEnd
+            when (state.stage) {
+                VietTelexCombiner.PersonalLearnStage.JUST_COMMITTED_SPACE,
+                VietTelexCombiner.PersonalLearnStage.DELETING_RAW_WRONG -> {
+                    if (state.wordStartPos >= 0 && cursorEnd >= 0) {
+                        when {
+                            cursorEnd == state.wordStartPos && !wordComposer.isComposingWord -> {
+                                vt.personalLearnState = if (matchesAnchorAtCursor(connection, state.anchorBeforeWord)) {
+                                    state.copy(stage = VietTelexCombiner.PersonalLearnStage.DELETED_AWAITING_REPLACEMENT)
+                                } else {
+                                    null
+                                }
+                            }
+                            cursorEnd > state.wordStartPos -> {
+                                vt.personalLearnState = state.copy(stage = VietTelexCombiner.PersonalLearnStage.DELETING_RAW_WRONG)
+                            }
+                            else -> vt.personalLearnState = null
+                        }
+                    } else {
+                        val before = connection.getTextBeforeCursor(
+                            state.anchorBeforeWord.length + state.rawWrong.length + 2, 0
+                        )?.toString()
+                        vt.personalLearnState = when {
+                            !wordComposer.isComposingWord && before != null && before.endsWith(state.anchorBeforeWord) ->
+                                state.copy(stage = VietTelexCombiner.PersonalLearnStage.DELETED_AWAITING_REPLACEMENT)
+                            before != null && before.contains(state.anchorBeforeWord) ->
+                                state.copy(stage = VietTelexCombiner.PersonalLearnStage.DELETING_RAW_WRONG)
+                            else -> null
+                        }
+                    }
+                }
+                VietTelexCombiner.PersonalLearnStage.DELETED_AWAITING_REPLACEMENT -> {
+                    if (state.wordStartPos >= 0 && cursorEnd >= 0 && cursorEnd < state.wordStartPos) {
+                        vt.personalLearnState = null
+                    }
+                }
+            }
+            return
+        }
+
+        // Space separator transitions are already handled in recordSlipFixAfterSeparator.
+        if (event.codePoint == helium314.keyboard.latin.common.Constants.CODE_SPACE) {
+            return
+        }
+
+        when (state.stage) {
+            VietTelexCombiner.PersonalLearnStage.JUST_COMMITTED_SPACE,
+            VietTelexCombiner.PersonalLearnStage.DELETING_RAW_WRONG -> {
+                // User typed another key without deleting the entire broken word -> abort tracking.
+                vt.personalLearnState = null
+            }
+            VietTelexCombiner.PersonalLearnStage.DELETED_AWAITING_REPLACEMENT -> {
+                if (event.isFunctionalKeyEvent || event.codePoint <= 0 || !Character.isLetter(event.codePoint)) {
+                    vt.personalLearnState = null
+                }
+            }
+        }
+    }
+
+    /** Clears any pending 1-backspace slip undo and personal-learning tracker state. */
     @JvmStatic
     fun clearPendingSlipUndo(wordComposer: WordComposer) {
         val vt = wordComposer.vietTelexCombiner ?: return
         vt.pendingSlipUndo = null
         vt.lastSlipFix = null
+        vt.lastCommittedWord = null
+        vt.lastCommittedRaw = null
+        vt.personalLearnState = null
     }
 
     /**
-     * iOS-style 1-Backspace instant undo for the most recent offline slip fix.
+     * iOS-style 1-Backspace instant undo for the most recent offline slip fix (Tiers 1–5
+     * or personal learned typo pair).
      *
-     * When the cursor is immediately after `fixedWord + " "`, deletes that span and restores
-     * `originalWord`, clears the pending undo state (so a 2nd Backspace deletes characters normally),
-     * and records the undo towards the personal self-learning whitelist (threshold >= 2).
+     * When the cursor is immediately after `fixedWord + " "`, deletes that span (including
+     * multi-word Tier-5 splits such as `"hôm nay "`) and restores `originalWord`, clears the
+     * pending undo state (so a 2nd Backspace deletes characters normally), and records the undo
+     * towards the personal self-learning whitelist (threshold >= 2, also removing any personal
+     * typo pair for `originalWord`).
      */
     @JvmStatic
     fun tryUndoSlipFixOnBackspace(
@@ -202,10 +350,64 @@ object VietTelexHooks {
             context.prefs(),
             pending.originalWord,
         )
+        // If user immediately deletes the restored originalWord and types the intended word, allow learning it.
+        if (!newlyLearned && VietTelexSlipFixer.isCandidateRawWrongForLearning(pending.originalWord)) {
+            val (wordStartPos, anchor) = captureWordStartAnchor(connection, pending.originalWord, trailingSeparatorLen = 0)
+            vt.personalLearnState = VietTelexCombiner.PersonalLearnState(
+                stage = VietTelexCombiner.PersonalLearnStage.DELETING_RAW_WRONG,
+                rawWrong = pending.originalWord,
+                wordStartPos = wordStartPos,
+                anchorBeforeWord = anchor,
+            )
+        } else {
+            vt.personalLearnState = null
+        }
         return SlipUndoResult(
             undone = true,
             newlyLearnedWord = if (newlyLearned) pending.originalWord else null,
         )
+    }
+
+    private const val PERSONAL_LEARN_ANCHOR_LEN = 12
+
+    private fun captureWordStartAnchor(
+        connection: RichInputConnection,
+        word: String,
+        trailingSeparatorLen: Int,
+    ): Pair<Int, String> {
+        val spanLen = word.length + trailingSeparatorLen
+        val cursorEnd = connection.expectedSelectionEnd
+        val wordStartPos = if (cursorEnd >= spanLen) cursorEnd - spanLen else -1
+        val before = connection.getTextBeforeCursor(spanLen + PERSONAL_LEARN_ANCHOR_LEN, 0)?.toString().orEmpty()
+        val anchor = if (before.length >= spanLen) {
+            before.substring(0, before.length - spanLen)
+        } else {
+            ""
+        }
+        return wordStartPos to anchor
+    }
+
+    private fun matchesAnchorAtCursor(connection: RichInputConnection, anchor: String): Boolean {
+        if (anchor.isEmpty()) return true
+        val before = connection.getTextBeforeCursor(anchor.length, 0)?.toString() ?: return false
+        return before == anchor
+    }
+
+    private fun matchesAnchorAfterCommit(
+        connection: RichInputConnection,
+        state: VietTelexCombiner.PersonalLearnState,
+        committedWord: String,
+    ): Boolean {
+        val committedSpan = "$committedWord "
+        if (state.wordStartPos >= 0) {
+            val cursorEnd = connection.expectedSelectionEnd
+            if (cursorEnd >= 0 && cursorEnd != state.wordStartPos + committedSpan.length) {
+                return false
+            }
+        }
+        val needed = state.anchorBeforeWord.length + committedSpan.length
+        val before = connection.getTextBeforeCursor(needed, 0)?.toString() ?: return false
+        return before.endsWith(state.anchorBeforeWord + committedSpan)
     }
 
     private fun isEligibleForSlipFix(settingsValues: SettingsValues?): Boolean {

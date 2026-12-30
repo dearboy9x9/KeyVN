@@ -20,6 +20,19 @@ class VietTelexCombiner : Combiner {
     data class SlipFixRecord(val originalWord: String, val fixedWord: String)
     data class PendingSlipUndo(val originalWord: String, val fixedWord: String, val separator: String)
 
+    enum class PersonalLearnStage {
+        JUST_COMMITTED_SPACE,
+        DELETING_RAW_WRONG,
+        DELETED_AWAITING_REPLACEMENT,
+    }
+
+    data class PersonalLearnState(
+        val stage: PersonalLearnStage,
+        val rawWrong: String,
+        val wordStartPos: Int,
+        val anchorBeforeWord: String,
+    )
+
     val engine = TelexEngine()
     private val committedPrefix = StringBuilder()
     private var pendingSeedWord: String? = null
@@ -28,6 +41,9 @@ class VietTelexCombiner : Combiner {
     var cursorAtWordEnd = true
     var lastSlipFix: SlipFixRecord? = null
     var pendingSlipUndo: PendingSlipUndo? = null
+    var lastCommittedWord: String? = null
+    var lastCommittedRaw: String? = null
+    var personalLearnState: PersonalLearnState? = null
 
     fun syncSettings(vs: VietTelexSettings.Values? = VietTelexSettings.current) {
         if (vs == null) return
@@ -174,6 +190,8 @@ class VietTelexCombiner : Combiner {
             pendingSeedWord = null
             boundaryCommittedWord = w
             lastSlipFix = null
+            lastCommittedWord = w
+            lastCommittedRaw = w
             return w
         }
         val autoRestore = vs?.autoRestore ?: true
@@ -203,6 +221,8 @@ class VietTelexCombiner : Combiner {
         committedPrefix.setLength(0)
         isResumedLocked = false
         boundaryCommittedWord = result
+        lastCommittedWord = result
+        lastCommittedRaw = rawBeforeCommit ?: result
         return result
     }
 
@@ -322,6 +342,9 @@ class VietTelexCombiner : Combiner {
         cursorAtWordEnd = true
         lastSlipFix = null
         pendingSlipUndo = null
+        lastCommittedWord = null
+        lastCommittedRaw = null
+        personalLearnState = null
     }
 
     companion object {

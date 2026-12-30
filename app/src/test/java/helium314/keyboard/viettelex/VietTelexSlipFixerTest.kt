@@ -24,11 +24,13 @@ class VietTelexSlipFixerTest {
     fun setUp() {
         VietTelexSettings.current = VietTelexSettings.Values()
         VietTelexSettings.ignoredWords = emptySet()
+        VietTelexSettings.personalTypoPairs = emptyMap()
     }
 
     @After
     fun tearDown() {
         VietTelexSettings.ignoredWords = emptySet()
+        VietTelexSettings.personalTypoPairs = emptyMap()
     }
 
     // ---- Tier 1 (Cost 1): Doubled leading/trailing consonants & stray 'w' ----
@@ -265,6 +267,166 @@ class VietTelexSlipFixerTest {
         val (offResult, offRec) = typeAndCommit("vieetws", enabled = false)
         assertEquals("vieetws", offResult)
         assertNull(offRec)
+
+        // Tier 5 Combiner integration: hoomvnay -> "hôm nay" with clean SlipFixRecord for 1-Backspace Undo
+        val (splitResult, splitRec) = typeAndCommit("hoomvnay", enabled = true)
+        assertEquals("hôm nay", splitResult)
+        assertNotNull(splitRec)
+        assertEquals("hoomvnay", splitRec?.originalWord)
+        assertEquals("hôm nay", splitRec?.fixedWord)
+    }
+
+    // ---- Tier 5 (Cost 5): Space-splitting (bottom-row v/b/n/m slip & missing Space) ----
+
+    @Test
+    fun tier5_splitsBottomRowKeySlipsForSpace() {
+        assertEquals("hôm nay", VietTelexSlipFixer.fix("hoomvnay"))
+        assertEquals("không biết", VietTelexSlipFixer.fix("khoongnbieets"))
+        assertEquals("ăn cơm", VietTelexSlipFixer.fix("ănvcơm"))
+        assertEquals("ăn cơm", VietTelexSlipFixer.fix("awnvcowm"))
+        assertEquals("tôi đang", VietTelexSlipFixer.fix("tôibđang"))
+        assertEquals("tôi đang", VietTelexSlipFixer.fix("tooibddang"))
+        assertEquals("không biết", VietTelexSlipFixer.fix("khoongmbieets"))
+        assertEquals("hôm nay", VietTelexSlipFixer.fix("hômvnay"))
+    }
+
+    @Test
+    fun tier5_splitsMissingSpaceBetweenTwoVietnameseSyllables() {
+        assertEquals("đi làm", VietTelexSlipFixer.fix("đilàm"))
+        assertEquals("đi làm", VietTelexSlipFixer.fix("ddilamf"))
+        assertEquals("không biết", VietTelexSlipFixer.fix("khoongbieets"))
+        assertEquals("làm việc", VietTelexSlipFixer.fix("làmviệc"))
+        assertEquals("làm việc", VietTelexSlipFixer.fix("lamfvieecj"))
+        assertEquals("hôm nay", VietTelexSlipFixer.fix("hoomnay"))
+        assertEquals("tôi đang", VietTelexSlipFixer.fix("tôiđang"))
+    }
+
+    @Test
+    fun tier5_preservesInitialCapitalizationAndProtectsCamelAllCapsAndMidSentenceProperNouns() {
+        assertEquals("Hôm nay", VietTelexSlipFixer.fix("Hoomvnay", isSentenceStart = true))
+        assertEquals("Không biết", VietTelexSlipFixer.fix("Khoongnbieets", isSentenceStart = true))
+        assertEquals("Đi làm", VietTelexSlipFixer.fix("Đilàm", isSentenceStart = true))
+        assertEquals("Ăn cơm", VietTelexSlipFixer.fix("Ănvcơm", isSentenceStart = true))
+
+        // Mid-sentence capitalized proper nouns, ALLCAPS, and CamelCase must NEVER be split
+        assertNull(VietTelexSlipFixer.fix("Hoomvnay", isSentenceStart = false))
+        assertNull(VietTelexSlipFixer.fix("HOOMVNAY", isSentenceStart = true))
+        assertNull(VietTelexSlipFixer.fix("HoomVnay", isSentenceStart = true))
+        assertNull(VietTelexSlipFixer.fix("ĐiLàm", isSentenceStart = true))
+    }
+
+    @Test
+    fun tier5_neverSplitsEnglishBrandsTechOrSpecialTokens() {
+        val mustStayIntact = listOf(
+            "comment", "android", "window", "banner", "github", "kotlin",
+            "vietnam", "shopee", "backup", "button", "update", "gemini", "wechat",
+            "number", "summer", "dinner", "manner", "corner", "master", "member",
+            "bacon", "canon", "lemon", "human", "common", "hanoi", "saigon", "danang",
+            "samsung", "telegram", "whatsapp", "instagram", "firebase", "supabase",
+            "hoomvnay1", "comment123", "user_name", "a@b.com", "https://github.com",
+        )
+        for (word in mustStayIntact) {
+            assertNull("Protected word '$word' must NOT be split or modified", VietTelexSlipFixer.fix(word))
+        }
+
+        // Ignore List must also block Tier 5
+        assertNull(VietTelexSlipFixer.fix("hoomvnay", ignoredWords = setOf("hoomvnay")))
+    }
+
+    // ---- Personal Typo-Pair Learning lifecycle, priority & LRU ----
+
+    @Test
+    fun personalTypoPair_lifecycleLearnApplyAndUnlearnAfterTwoUndos() {
+        val prefs = InMemorySharedPreferences()
+
+        // Before learning: neither "koong" nor "đưc" is auto-fixed
+        assertNull(VietTelexSlipFixer.fix("koong"))
+        assertNull(VietTelexSlipFixer.fix("đưc"))
+        assertTrue(VietTelexSlipFixer.isValidPersonalTypoPair("koong", "không"))
+        assertTrue(VietTelexSlipFixer.isValidPersonalTypoPair("đưc", "được"))
+        assertTrue(VietTelexSlipFixer.isValidPersonalTypoPair("dduwc", "được"))
+
+        // Observation 1: not activated yet
+        assertFalse(VietTelexSettings.recordPersonalTypoObservation(prefs, "koong", "không"))
+        assertNull(VietTelexSlipFixer.fix("koong"))
+
+        // Observation 2: activates personal pair "koong" -> "không"
+        assertTrue(VietTelexSettings.recordPersonalTypoObservation(prefs, "koong", "không"))
+        assertEquals("không", VietTelexSettings.personalTypoPairs["koong"])
+
+        // 3rd time: automatically fixes with original capitalization preserved
+        assertEquals("không", VietTelexSlipFixer.fix("koong"))
+        assertEquals("Không", VietTelexSlipFixer.fix("Koong", isSentenceStart = true))
+        assertEquals(
+            "Tôi không đi làm",
+            VietTelexSlipFixer.proofreadSentenceOffline("tôi koong đilàm")
+        )
+
+        // Same lifecycle for "đưc" -> "được"
+        assertFalse(VietTelexSettings.recordPersonalTypoObservation(prefs, "đưc", "được"))
+        assertNull(VietTelexSlipFixer.fix("đưc"))
+        assertTrue(VietTelexSettings.recordPersonalTypoObservation(prefs, "đưc", "được"))
+        assertEquals("được", VietTelexSlipFixer.fix("đưc"))
+        assertEquals("Được", VietTelexSlipFixer.fix("Đưc", isSentenceStart = true))
+
+        // 1st Backspace undo of "koong": count = 1, pair remains active
+        assertFalse(VietTelexSettings.recordSlipUndo(prefs, "koong"))
+        assertEquals("không", VietTelexSlipFixer.fix("koong"))
+
+        // 2nd Backspace undo of "koong": removes personal pair AND moves "koong" to Ignore List
+        assertTrue(VietTelexSettings.recordSlipUndo(prefs, "koong"))
+        assertFalse(VietTelexSettings.personalTypoPairs.containsKey("koong"))
+        assertTrue(VietTelexSettings.isWordIgnored("koong"))
+        assertNull(VietTelexSlipFixer.fix("koong"))
+
+        // Further observations for an ignored word are skipped (Ignore List > Personal Pairs)
+        assertFalse(VietTelexSettings.recordPersonalTypoObservation(prefs, "koong", "không"))
+        assertFalse(VietTelexSettings.recordPersonalTypoObservation(prefs, "koong", "không"))
+        assertNull(VietTelexSlipFixer.fix("koong"))
+    }
+
+    @Test
+    fun personalTypoPair_priorityGuardsAndLruLimit() {
+        val prefs = InMemorySharedPreferences()
+
+        // Priority: Ignore List > Personal Typo Pairs > Tiers 1-5
+        assertEquals("không", VietTelexSlipFixer.fix("kôhng")) // Tier 2 default
+        assertEquals(
+            "cổng",
+            VietTelexSlipFixer.fix(
+                "kôhng",
+                personalTypoPairs = mapOf("kôhng" to "cổng"),
+            )
+        )
+        assertNull(
+            VietTelexSlipFixer.fix(
+                "kôhng",
+                ignoredWords = setOf("kôhng"),
+                personalTypoPairs = mapOf("kôhng" to "cổng"),
+            )
+        )
+
+        // Rejects unrelated words (user changed mind), valid VN as rawWrong, protected English/chat abbr
+        assertFalse(VietTelexSlipFixer.isValidPersonalTypoPair("koong", "được"))
+        assertFalse(VietTelexSlipFixer.isValidPersonalTypoPair("koong", "bạn"))
+        assertFalse(VietTelexSlipFixer.isValidPersonalTypoPair("asdqwe", "không"))
+        assertFalse(VietTelexSlipFixer.isValidPersonalTypoPair("ab", "đi"))
+        assertFalse(VietTelexSlipFixer.isValidPersonalTypoPair("anh", "em"))
+        assertFalse(VietTelexSlipFixer.isValidPersonalTypoPair("ko", "không"))
+        assertFalse(VietTelexSlipFixer.isValidPersonalTypoPair("comment", "cơm"))
+
+        // LRU cap at 300 entries: inserting 305 distinct pairs keeps newest 300 and evicts oldest 5
+        for (i in 1..305) {
+            val raw = "zz" + i.toString().padStart(3, '0')
+            assertFalse(VietTelexSettings.recordPersonalTypoObservation(prefs, raw, "không"))
+            assertTrue(VietTelexSettings.recordPersonalTypoObservation(prefs, raw, "không"))
+        }
+        val stored = VietTelexSettings.readPersonalTypoPairs(prefs)
+        assertEquals(VietTelexSettings.PERSONAL_TYPO_MAX_ENTRIES, stored.size)
+        assertFalse(stored.containsKey("zz001"))
+        assertFalse(stored.containsKey("zz005"))
+        assertTrue(stored.containsKey("zz006"))
+        assertTrue(stored.containsKey("zz305"))
     }
 
     /** Lightweight pure-JVM SharedPreferences stub for fast whitelist tests without Robolectric. */
