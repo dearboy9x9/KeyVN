@@ -123,6 +123,7 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
             mDictionaryFacilitator.currentLocale,
             ngramContext,
             Settings.getValues(),
+            keyboard,
         )
 
         val (allowsToBeAutoCorrected, rawHasAutoCorrection) = if (usedSoftVietSuggestions) {

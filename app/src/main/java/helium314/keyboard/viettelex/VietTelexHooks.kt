@@ -7,14 +7,20 @@ import com.viettelex.keyboard.KeyboardData
 import com.viettelex.keyboard.ReEdit
 import com.viettelex.keyboard.VNSuggest
 import helium314.keyboard.event.Event
+import helium314.keyboard.keyboard.Key
+import helium314.keyboard.keyboard.Keyboard
+import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
 import helium314.keyboard.latin.NgramContext
 import helium314.keyboard.latin.RichInputConnection
 import helium314.keyboard.latin.WordComposer
+import helium314.keyboard.latin.common.Constants
+import helium314.keyboard.latin.define.DecoderSpecificConstants
 import helium314.keyboard.latin.dictionary.Dictionary
 import helium314.keyboard.latin.inputlogic.SpaceState
 import helium314.keyboard.latin.settings.SettingsValues
 import helium314.keyboard.latin.suggestions.SuggestedWordInfo
 import helium314.keyboard.latin.utils.prefs
+import java.lang.ref.WeakReference
 import java.util.Locale
 
 /**
@@ -105,6 +111,7 @@ object VietTelexHooks {
             if (vt.canSeedAndTransform(trailing, ch)) {
                 connection.deleteTextBeforeCursor(trailing.length)
                 wordComposer.reset()
+                wordComposer.inputPointers?.reset()
                 if (vt.seedForTransform(trailing)) wordComposer.syncVietTelexState(true, true)
             }
         }
@@ -129,9 +136,108 @@ object VietTelexHooks {
             vt.engine.reset()
             return null
         }
+        wordComposer.inputPointers?.reset()
         wordComposer.syncVietTelexState(true, true)
         connection.deleteTextBeforeCursor(reopened.length)
         return reopened
+    }
+
+    private class CachedKeyboardGeometry(
+        val keyboardRef: WeakReference<Keyboard>,
+        val keyWidth: Float,
+        val keyHeight: Float,
+        val keyCenters: Map<Char, VietTelexSlipFixer.TouchPoint>,
+    )
+
+    @Volatile
+    private var cachedGeometry: CachedKeyboardGeometry? = null
+
+    /**
+     * Records the real touch `(x, y)` of a VietTelex-consumed keypress into
+     * [WordComposer.getInputPointers], strictly aligned with [WordComposer.getVietTelexRawKeystrokes]
+     * indices so spatial scoring knows where each raw keystroke landed.
+     */
+    @JvmStatic
+    fun recordConsumedTouchPointer(wordComposer: WordComposer, event: Event) {
+        if (wordComposer.isBatchMode || !wordComposer.hasVietTelexCombiner()) return
+        val pointers = wordComposer.inputPointers ?: return
+        val raw = wordComposer.vietTelexRawKeystrokes
+        if (raw.isNullOrEmpty()) {
+            pointers.reset()
+            return
+        }
+        if (event.keyCode == KeyCode.DELETE) {
+            // Keep pointers[0 until raw.length] intact; subsequent keys overwrite at raw.length - 1.
+            return
+        }
+        if (event.isFunctionalKeyEvent || event.isGesture || event.isSuggestionStripPress) return
+        val idx = raw.length - 1
+        if (idx < 0 || idx >= DecoderSpecificConstants.DICTIONARY_MAX_WORD_LENGTH) return
+        if (idx == 0) {
+            pointers.reset()
+        } else if (pointers.pointerSize < idx) {
+            // Pad missing prefix coordinates (e.g. resumed/seeded word) with NOT_A_COORDINATE.
+            for (gap in pointers.pointerSize until idx) {
+                pointers.addPointerAt(gap, Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, 0, 0)
+            }
+        }
+        pointers.addPointerAt(idx, event.x, event.y, 0, 0)
+    }
+
+    private fun resolveKeyboardGeometry(keyboard: Keyboard?): CachedKeyboardGeometry? {
+        if (keyboard == null) return null
+        cachedGeometry?.takeIf { it.keyboardRef.get() === keyboard }?.let { return it }
+
+        val keyW = if (keyboard.mMostCommonKeyWidth > 0) {
+            keyboard.mMostCommonKeyWidth.toFloat()
+        } else {
+            keyboard.mOccupiedWidth / 10f
+        }
+        val keyH = if (keyboard.mMostCommonKeyHeight > 0) {
+            keyboard.mMostCommonKeyHeight.toFloat()
+        } else {
+            keyboard.mOccupiedHeight / 4f
+        }
+        if (keyW <= 0f || keyH <= 0f) return null
+
+        val centers = HashMap<Char, VietTelexSlipFixer.TouchPoint>(32)
+        for (key in keyboard.sortedKeys) {
+            val code = key.code
+            val centerX = (key.x + key.width * 0.5f) / keyW
+            val centerY = (key.y + key.height * 0.5f) / keyH
+            when {
+                code in 'a'.code..'z'.code || code in 'A'.code..'Z'.code -> {
+                    centers[code.toChar().lowercaseChar()] = VietTelexSlipFixer.TouchPoint(centerX, centerY)
+                }
+                code == Constants.CODE_SPACE || key.backgroundType == Key.BACKGROUND_TYPE_SPACEBAR -> {
+                    centers[' '] = VietTelexSlipFixer.TouchPoint(centerX, centerY)
+                }
+            }
+        }
+        if (centers.isEmpty()) return null
+        val geometry = CachedKeyboardGeometry(WeakReference(keyboard), keyW, keyH, centers)
+        cachedGeometry = geometry
+        return geometry
+    }
+
+    internal fun buildTouchProfile(
+        wordComposer: WordComposer,
+        keyboard: Keyboard?,
+        rawLength: Int,
+    ): VietTelexSlipFixer.TouchProfile? {
+        if (wordComposer.isBatchMode || rawLength <= 0) return null
+        val pointers = wordComposer.inputPointers ?: return null
+        val count = minOf(rawLength, pointers.pointerSize)
+        if (count <= 0) return null
+        val geometry = resolveKeyboardGeometry(keyboard) ?: return null
+        return VietTelexSlipFixer.TouchProfile.fromPixelArrays(
+            xCoords = pointers.xCoordinates,
+            yCoords = pointers.yCoordinates,
+            count = count,
+            keyWidth = geometry.keyWidth,
+            keyHeight = geometry.keyHeight,
+            keyCenters = geometry.keyCenters,
+        )
     }
 
     /** Applies auto-restore, optional offline Telex slip recovery, and Lane-1 Bigram fix right before commit. */
@@ -143,17 +249,22 @@ object VietTelexHooks {
         settingsValues: SettingsValues? = null,
         allowSlipFix: Boolean = false,
         allowBigramAutoFix: Boolean = false,
+        keyboard: Keyboard? = null,
     ) {
         val vt = wordComposer.vietTelexCombiner ?: return
         if (!wordComposer.isComposingWord || wordComposer.isBatchMode) return
         val canSlipFix = allowSlipFix && isEligibleForSlipFix(settingsValues)
         val prevCtx = if (canSlipFix) extractPrevWordContext(wordComposer, connection) else PrevWordContext(null, true, true)
+        val touchProfile = if (canSlipFix) {
+            buildTouchProfile(wordComposer, keyboard, vt.rawKeystrokes?.length ?: 0)
+        } else null
         vt.commitBoundary(
             applySlipFix = canSlipFix,
             isSentenceStart = prevCtx.currIsSentenceStart,
             prevWord = prevCtx.prevWord,
             prevIsSentenceStart = prevCtx.prevIsSentenceStart,
             allowBigramAutoFix = canSlipFix && allowBigramAutoFix,
+            touchProfile = touchProfile,
         )
         wordComposer.syncVietTelexState(true, false)
         wordComposer.setAutoCorrection(null)
@@ -708,6 +819,7 @@ object VietTelexHooks {
     fun resetContext(wordComposer: WordComposer) {
         val vt = wordComposer.vietTelexCombiner ?: return
         vt.resetContext()
+        wordComposer.inputPointers?.reset()
         wordComposer.syncVietTelexState(false, false)
     }
 
@@ -731,6 +843,7 @@ object VietTelexHooks {
         }
         val savedLearn = vt.personalLearnState
         vt.resetContext()
+        wordComposer.inputPointers?.reset()
         wordComposer.syncVietTelexState(false, false)
 
         if (savedLearn != null
@@ -776,6 +889,7 @@ object VietTelexHooks {
         currentLocale: Locale,
         ngramContext: NgramContext? = null,
         settingsValues: SettingsValues? = null,
+        keyboard: Keyboard? = null,
     ): Boolean {
         if (!wordComposer.isComposingWord) return false
         if (currentLocale.language != "vi" && wordComposer.vietTelexRawKeystrokes == null) return false
@@ -818,17 +932,26 @@ object VietTelexHooks {
             return true
         }
 
+        val touchProfile = buildTouchProfile(wordComposer, keyboard, raw.length)
         val autoFixAdjacent = VietTelexSettings.current?.autoFixAdjacent != false
-        val fix = if (autoFixAdjacent && pool.isEmpty() && raw.length >= 2) {
-            runCatching { AdjacentKeyFixer.lexiconCorrection(raw, { VietTelexCombiner.composeTrial(it) }, false) }.getOrNull()
-        } else null
-        val slipSuggestion = if (fix == null && raw.length >= 2
-            && (VietTelexSettings.current?.telexSlipFix ?: VietTelexSettings.DEFAULT)
-        ) {
+        val slipEnabled = raw.length >= 2 && (VietTelexSettings.current?.telexSlipFix ?: VietTelexSettings.DEFAULT)
+        val spatialSlipSuggestion = if (touchProfile != null && slipEnabled) {
             VietTelexSlipFixer.fix(
                 rawKeystrokes = raw,
                 committedWord = typedWordString,
                 isSentenceStart = ngramContext == null || ngramContext.isBeginningOfSentenceContext,
+                touchProfile = touchProfile,
+            )
+        } else null
+        val fix = if (spatialSlipSuggestion == null && autoFixAdjacent && pool.isEmpty() && raw.length >= 2) {
+            runCatching { AdjacentKeyFixer.lexiconCorrection(raw, { VietTelexCombiner.composeTrial(it) }, false) }.getOrNull()
+        } else null
+        val slipSuggestion = spatialSlipSuggestion ?: if (fix == null && slipEnabled) {
+            VietTelexSlipFixer.fix(
+                rawKeystrokes = raw,
+                committedWord = typedWordString,
+                isSentenceStart = ngramContext == null || ngramContext.isBeginningOfSentenceContext,
+                touchProfile = null,
             )
         } else null
         val slip = if (autoFixAdjacent && fix == null && slipSuggestion == null && raw.length >= 2) {

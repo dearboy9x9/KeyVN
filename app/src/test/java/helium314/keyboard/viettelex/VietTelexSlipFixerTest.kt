@@ -510,6 +510,185 @@ class VietTelexSlipFixerTest {
         assertTrue(stored.containsKey("zz305"))
     }
 
+    // ---- Đợt 3 (v1.9.0): Spatial Touch Scoring from InputPointers ----
+
+    private fun centeredTouchesFor(raw: String): MutableList<VietTelexSlipFixer.TouchPoint?> =
+        raw.map { ch -> VietTelexSlipFixer.DEFAULT_QWERTY_CENTERS[ch.lowercaseChar()] }.toMutableList()
+
+    @Test
+    fun spatialTouch_disambiguatesTier4CompetingNeighborsByProximity() {
+        // "baod": d(3.0, 1.5) neighbors s(2.0, 1.5)->"báo"(183) and r(3.5, 0.5)->"bảo"(194)
+        assertEquals("bảo", VietTelexSlipFixer.fix("baod"))
+
+        val baodNearS = centeredTouchesFor("baod").apply {
+            this[3] = VietTelexSlipFixer.TouchPoint(2.55f, 1.5f) // left edge of 'd', close to 's'
+        }
+        assertEquals("báo", VietTelexSlipFixer.fix("baod", touchProfile = VietTelexSlipFixer.TouchProfile(baodNearS)))
+
+        val baodNearR = centeredTouchesFor("baod").apply {
+            this[3] = VietTelexSlipFixer.TouchPoint(3.35f, 1.05f) // top-right edge of 'd', close to 'r'
+        }
+        assertEquals("bảo", VietTelexSlipFixer.fix("baod", touchProfile = VietTelexSlipFixer.TouchProfile(baodNearR)))
+
+        val baodCentered = centeredTouchesFor("baod") // dead-center -> frequency tie-break ("bảo")
+        assertEquals("bảo", VietTelexSlipFixer.fix("baod", touchProfile = VietTelexSlipFixer.TouchProfile(baodCentered)))
+
+        // "tuwd": d neighbors f->"từ"(208), r->"tử"(177), s->"tứ"
+        assertEquals("từ", VietTelexSlipFixer.fix("tuwd"))
+
+        val tuwdNearS = centeredTouchesFor("tuwd").apply {
+            this[3] = VietTelexSlipFixer.TouchPoint(2.55f, 1.5f)
+        }
+        assertEquals("tứ", VietTelexSlipFixer.fix("tuwd", touchProfile = VietTelexSlipFixer.TouchProfile(tuwdNearS)))
+
+        val tuwdNearR = centeredTouchesFor("tuwd").apply {
+            this[3] = VietTelexSlipFixer.TouchPoint(3.20f, 1.02f)
+        }
+        assertEquals("tử", VietTelexSlipFixer.fix("tuwd", touchProfile = VietTelexSlipFixer.TouchProfile(tuwdNearR)))
+
+        val tuwdNearF = centeredTouchesFor("tuwd").apply {
+            this[3] = VietTelexSlipFixer.TouchPoint(3.45f, 1.5f)
+        }
+        assertEquals("từ", VietTelexSlipFixer.fix("tuwd", touchProfile = VietTelexSlipFixer.TouchProfile(tuwdNearF)))
+
+        // "tooid" (composed surface "tôid"): d near 's' -> "tối", d near 'f' -> "tồi"
+        val tooidNearS = centeredTouchesFor("tooid").apply {
+            this[4] = VietTelexSlipFixer.TouchPoint(2.55f, 1.5f)
+        }
+        assertEquals(
+            "tối",
+            VietTelexSlipFixer.fix("tooid", committedWord = "tôid", touchProfile = VietTelexSlipFixer.TouchProfile(tooidNearS))
+        )
+
+        val tooidNearF = centeredTouchesFor("tooid").apply {
+            this[4] = VietTelexSlipFixer.TouchPoint(3.45f, 1.5f)
+        }
+        assertEquals(
+            "tồi",
+            VietTelexSlipFixer.fix("tooid", committedWord = "tôid", touchProfile = VietTelexSlipFixer.TouchProfile(tooidNearF))
+        )
+    }
+
+    @Test
+    fun spatialTouch_rejectsFarOppositeSideLowFreqNeighborWhileKeepingCoreWords() {
+        // "vieetd": only common substitution is d->s ("viết", freq 178 < 200)
+        assertEquals("viết", VietTelexSlipFixer.fix("vieetd"))
+
+        val nearS = centeredTouchesFor("vieetd").apply {
+            this[5] = VietTelexSlipFixer.TouchPoint(2.55f, 1.5f) // ratio 0.55 -> accept
+        }
+        assertEquals("viết", VietTelexSlipFixer.fix("vieetd", touchProfile = VietTelexSlipFixer.TouchProfile(nearS)))
+
+        val deadCenter = centeredTouchesFor("vieetd") // ratio 1.0 -> accept
+        assertEquals("viết", VietTelexSlipFixer.fix("vieetd", touchProfile = VietTelexSlipFixer.TouchProfile(deadCenter)))
+
+        val farOppositeAwayFromS = centeredTouchesFor("vieetd").apply {
+            this[5] = VietTelexSlipFixer.TouchPoint(3.45f, 1.5f) // ratio 1.45 > 1.35 -> reject false fix
+        }
+        assertNull(VietTelexSlipFixer.fix("vieetd", touchProfile = VietTelexSlipFixer.TouchProfile(farOppositeAwayFromS)))
+
+        // Core high-frequency word "khpng" -> "không" (freq 248 >= 200) remains protected against over-rejection
+        val khpngRightEdge = centeredTouchesFor("khpng").apply {
+            this[2] = VietTelexSlipFixer.TouchPoint(9.90f, 0.5f)
+        }
+        assertEquals("không", VietTelexSlipFixer.fix("khpng", touchProfile = VietTelexSlipFixer.TouchProfile(khpngRightEdge)))
+    }
+
+    @Test
+    fun spatialTouch_disambiguatesTier3StrayCharDeletionByProximity() {
+        // "hoomn" (surface "hômn"): m(8.0, 2.5) and n(7.0, 2.5) are horizontal QWERTY neighbors;
+        // delete 'n' -> "hôm"(187), delete 'm' -> "hôn"(172).
+        assertEquals("hôm", VietTelexSlipFixer.fix("hoomn", committedWord = "hômn"))
+
+        // If 'm' (idx 3) was a glancing touch near 'n' while 'n' (idx 4) was dead-center -> delete 'm' => "hôn"
+        val glancingM = centeredTouchesFor("hoomn").apply {
+            this[3] = VietTelexSlipFixer.TouchPoint(7.45f, 2.50f) // 'm' glanced near 'n' border
+            this[4] = VietTelexSlipFixer.TouchPoint(7.00f, 2.50f) // 'n' dead center
+        }
+        assertEquals(
+            "hôn",
+            VietTelexSlipFixer.fix("hoomn", committedWord = "hômn", touchProfile = VietTelexSlipFixer.TouchProfile(glancingM))
+        )
+
+        // If 'n' (idx 4) was a glancing touch near 'm' while 'm' (idx 3) was dead-center -> delete 'n' => "hôm"
+        val glancingN = centeredTouchesFor("hoomn").apply {
+            this[3] = VietTelexSlipFixer.TouchPoint(8.00f, 2.50f) // 'm' dead center
+            this[4] = VietTelexSlipFixer.TouchPoint(7.55f, 2.50f) // 'n' glanced near 'm' border
+        }
+        assertEquals(
+            "hôm",
+            VietTelexSlipFixer.fix("hoomn", committedWord = "hômn", touchProfile = VietTelexSlipFixer.TouchProfile(glancingN))
+        )
+    }
+
+    @Test
+    fun spatialTouch_densityNormalizedFromPixelArraysAndCombinerIntegration() {
+        // Verify identical spatial scoring on two different keyboard densities/sizes (72x96 vs 144x192 px)
+        fun profileForScreen(keyW: Float, keyH: Float, dNormX: Float, dNormY: Float): VietTelexSlipFixer.TouchProfile {
+            val centers = VietTelexSlipFixer.DEFAULT_QWERTY_CENTERS
+            val pts = listOf(
+                centers['b']!!,
+                centers['a']!!,
+                centers['o']!!,
+                VietTelexSlipFixer.TouchPoint(dNormX, dNormY),
+            )
+            val xs = IntArray(pts.size) { (pts[it].x * keyW).toInt() }
+            val ys = IntArray(pts.size) { (pts[it].y * keyH).toInt() }
+            val profile = VietTelexSlipFixer.TouchProfile.fromPixelArrays(xs, ys, pts.size, keyW, keyH)
+            assertNotNull(profile)
+            return profile!!
+        }
+
+        val compactNearS = profileForScreen(72f, 96f, 2.55f, 1.5f)
+        val largeNearS = profileForScreen(144f, 192f, 2.55f, 1.5f)
+        assertEquals("báo", VietTelexSlipFixer.fix("baod", touchProfile = compactNearS))
+        assertEquals("báo", VietTelexSlipFixer.fix("baod", touchProfile = largeNearS))
+
+        // End-to-end VietTelexCombiner.commitBoundary with TouchProfile
+        val combiner = VietTelexCombiner()
+        for (ch in "baod") {
+            combiner.processEvent(arrayListOf(), Event.createSoftwareKeypressEvent(ch.code, 0, 0, 0, false))
+        }
+        val fixed = combiner.commitBoundary(applySlipFix = true, isSentenceStart = true, touchProfile = largeNearS)
+        assertEquals("báo", fixed)
+        assertEquals("baod", combiner.lastSlipFix?.originalWord)
+        assertEquals("báo", combiner.lastSlipFix?.fixedWord)
+    }
+
+    @Test
+    fun spatialTouch_missingOrInvalidCoordinatesFallbackSafelyWithoutCrash() {
+        // Null, empty, all-null, and short TouchProfile fall back cleanly to legacy frequency logic
+        assertEquals("bảo", VietTelexSlipFixer.fix("baod", touchProfile = null))
+        assertEquals("bảo", VietTelexSlipFixer.fix("baod", touchProfile = VietTelexSlipFixer.TouchProfile(emptyList())))
+        assertEquals(
+            "bảo",
+            VietTelexSlipFixer.fix("baod", touchProfile = VietTelexSlipFixer.TouchProfile(listOf(null, null, null, null)))
+        )
+        assertEquals(
+            "bảo",
+            VietTelexSlipFixer.fix("baod", touchProfile = VietTelexSlipFixer.TouchProfile(listOf(VietTelexSlipFixer.TouchPoint(1f, 1f))))
+        )
+
+        // Invalid dimensions or all-negative sentinel coordinates (hardware/unknown) return null safely
+        assertNull(VietTelexSlipFixer.TouchProfile.fromPixelArrays(intArrayOf(100), intArrayOf(100), 1, 0f, 100f))
+        assertNull(VietTelexSlipFixer.TouchProfile.fromPixelArrays(intArrayOf(100), intArrayOf(100), 1, 100f, -5f))
+        assertNull(VietTelexSlipFixer.TouchProfile.fromPixelArrays(intArrayOf(), intArrayOf(), 0, 100f, 100f))
+        assertNull(VietTelexSlipFixer.TouchProfile.fromPixelArrays(intArrayOf(-1, -4), intArrayOf(-1, -4), 2, 100f, 100f))
+
+        // Partial valid coordinates (resumed prefix has -1, newly typed final 'd' has valid coords near 's')
+        val partialProfile = VietTelexSlipFixer.TouchProfile.fromPixelArrays(
+            xCoords = intArrayOf(-1, -1, -1, 255),
+            yCoords = intArrayOf(-1, -1, -1, 150),
+            count = 4,
+            keyWidth = 100f,
+            keyHeight = 100f,
+        )
+        assertNotNull(partialProfile)
+        assertNull(partialProfile!!.touchAt(0))
+        assertNotNull(partialProfile.touchAt(3))
+        assertEquals("báo", VietTelexSlipFixer.fix("baod", touchProfile = partialProfile))
+    }
+
     /** Lightweight pure-JVM SharedPreferences stub for fast whitelist tests without Robolectric. */
     private class InMemorySharedPreferences : SharedPreferences {
         private val data = LinkedHashMap<String, Any?>()

@@ -37,6 +37,135 @@ object VietTelexSlipFixer {
         "er", "or", "ar", "al", "ed", "ly", "ic", "ty", "ry", "us", "is", "um", "es",
     )
 
+    private const val TIER4_SPATIAL_WEIGHT = 100f
+    private const val TIER4_FAR_NEIGHBOR_MAX_RATIO = 1.35f
+    private const val TIER4_FAR_NEIGHBOR_PROTECTED_FREQ = 200
+    private const val TIER3_SPATIAL_WEIGHT = 100f
+    private const val TIER1_W_SPATIAL_WEIGHT = 60f
+    private const val MISSING_KEY_DRIFT_WEIGHT = 40f
+    private const val TIER5_SPACE_DRIFT_WEIGHT = 60f
+
+    /**
+     * Normalized touch coordinate in key-pitch units (`x / keyWidth`, `y / keyHeight`).
+     * Pure-JVM value type so spatial scoring tests run directly on the JVM without Android APIs.
+     */
+    data class TouchPoint(val x: Float, val y: Float)
+
+    /** Canonical QWERTY key centers in key-pitch units (fallback when layout geometry is absent). */
+    val DEFAULT_QWERTY_CENTERS: Map<Char, TouchPoint> = buildMap {
+        fun addRow(keys: String, xOffset: Float, yCenter: Float) {
+            for (i in keys.indices) {
+                put(keys[i], TouchPoint(xOffset + i + 0.5f, yCenter))
+            }
+        }
+        addRow("qwertyuiop", 0.0f, 0.5f)
+        addRow("asdfghjkl", 0.5f, 1.5f)
+        addRow("zxcvbnm", 1.5f, 2.5f)
+        put(' ', TouchPoint(5.0f, 3.5f))
+    }
+
+    /**
+     * Optional per-keystroke spatial touch profile for the current composing word.
+     *
+     * @property rawTouches Per-character normalized touch points aligned with `rawKeystrokes`
+     *           indices; entries may be `null` when a keystroke has no valid touch coordinate
+     *           (e.g. hardware keyboard, resumed word, or missing pointer).
+     * @property keyCenters Normalized centers for letter keys `'a'..'z'` (and `' '` for Spacebar)
+     *           derived from the active keyboard layout; defaults to [DEFAULT_QWERTY_CENTERS].
+     */
+    data class TouchProfile(
+        val rawTouches: List<TouchPoint?>,
+        val keyCenters: Map<Char, TouchPoint> = DEFAULT_QWERTY_CENTERS,
+    ) {
+        fun touchAt(index: Int): TouchPoint? =
+            if (index in rawTouches.indices) rawTouches[index] else null
+
+        fun keyCenter(ch: Char): TouchPoint? =
+            keyCenters[ch.lowercaseChar()] ?: DEFAULT_QWERTY_CENTERS[ch.lowercaseChar()]
+
+        /** Euclidean distance in normalized key units from touch at [rawIndex] to center of [targetKey]. */
+        fun distanceToKey(rawIndex: Int, targetKey: Char): Float? {
+            val touch = touchAt(rawIndex) ?: return null
+            val center = keyCenter(targetKey) ?: return null
+            return kotlin.math.hypot((touch.x - center.x).toDouble(), (touch.y - center.y).toDouble()).toFloat()
+        }
+
+        /**
+         * Ratio `d(touch[rawIndex], center(targetKey)) / d(center(typedKey), center(targetKey))`.
+         * Values < 1.0 mean the tap landed closer to [targetKey] than a centered tap on [typedKey];
+         * values > 1.0 mean the tap landed on the opposite side away from [targetKey].
+         */
+        fun substitutionRatio(rawIndex: Int, typedKey: Char, targetKey: Char): Float? {
+            val touch = touchAt(rawIndex) ?: return null
+            val target = keyCenter(targetKey) ?: return null
+            val typed = keyCenter(typedKey) ?: return null
+            val dTarget = kotlin.math.hypot((touch.x - target.x).toDouble(), (touch.y - target.y).toDouble()).toFloat()
+            val dPair = kotlin.math.hypot((typed.x - target.x).toDouble(), (typed.y - target.y).toDouble()).toFloat()
+                .coerceAtLeast(0.75f)
+            return dTarget / dPair
+        }
+
+        /**
+         * Measures how much the touch at [rawIndex] drifted toward [targetKey] relative to [typedKey]'s center.
+         * Positive means the finger leaned toward [targetKey]; negative means it leaned away.
+         */
+        fun driftTowardKey(rawIndex: Int, typedKey: Char, targetKey: Char): Float? {
+            val touch = touchAt(rawIndex) ?: return null
+            val target = keyCenter(targetKey) ?: return null
+            val typed = keyCenter(typedKey) ?: return null
+            val dCenter = kotlin.math.hypot((typed.x - target.x).toDouble(), (typed.y - target.y).toDouble()).toFloat()
+            val dTouch = kotlin.math.hypot((touch.x - target.x).toDouble(), (touch.y - target.y).toDouble()).toFloat()
+            return (dCenter - dTouch).coerceIn(-0.4f, 0.4f)
+        }
+
+        /**
+         * Signed vertical drift (in key-height units) from a bottom-row key center toward the Spacebar below it.
+         * Positive means the tap landed closer to the Spacebar; negative means higher up away from Space.
+         */
+        fun spaceProximityDrift(rawIndex: Int, typedKey: Char): Float? {
+            val touch = touchAt(rawIndex) ?: return null
+            val typed = keyCenter(typedKey) ?: return null
+            val space = keyCenter(' ') ?: return null
+            if (space.y <= typed.y) return null
+            return (touch.y - typed.y).coerceIn(-0.5f, 0.6f)
+        }
+
+        companion object {
+            /**
+             * Builds a density-independent [TouchProfile] from raw pixel arrays (such as
+             * `InputPointers.getXCoordinates()` / `getYCoordinates()`) and keyboard key pitch.
+             * Returns `null` when dimensions are invalid or no valid non-negative coordinates exist.
+             */
+            @JvmStatic
+            @JvmOverloads
+            fun fromPixelArrays(
+                xCoords: IntArray,
+                yCoords: IntArray,
+                count: Int,
+                keyWidth: Float,
+                keyHeight: Float,
+                keyCenters: Map<Char, TouchPoint> = DEFAULT_QWERTY_CENTERS,
+            ): TouchProfile? {
+                if (count <= 0 || keyWidth <= 0f || keyHeight <= 0f) return null
+                val n = minOf(count, xCoords.size, yCoords.size)
+                if (n <= 0) return null
+                val touches = ArrayList<TouchPoint?>(n)
+                var anyValid = false
+                for (i in 0 until n) {
+                    val x = xCoords[i]
+                    val y = yCoords[i]
+                    if (x >= 0 && y >= 0) {
+                        touches.add(TouchPoint(x / keyWidth, y / keyHeight))
+                        anyValid = true
+                    } else {
+                        touches.add(null)
+                    }
+                }
+                return if (anyValid) TouchProfile(touches, keyCenters) else null
+            }
+        }
+    }
+
     /** Valid Vietnamese ASCII onsets (excluding 'q' so qu+e words like quẻ/quế/quê are protected). */
     private val GROUP_B_ONSETS = listOf(
         "ngh", "ch", "dd", "gh", "gi", "kh", "ng", "nh", "ph", "th", "tr",
@@ -249,6 +378,7 @@ object VietTelexSlipFixer {
         ignoredWords: Set<String> = VietTelexSettings.ignoredWords,
         personalTypoPairs: Map<String, String> = VietTelexSettings.personalTypoPairs,
         prevWord: String? = null,
+        touchProfile: TouchProfile? = null,
     ): String? {
         val surface = committedWord.ifEmpty { rawKeystrokes }
         if (surface.length !in 2..20 || rawKeystrokes.length !in 2..20) return null
@@ -321,7 +451,7 @@ object VietTelexSlipFixer {
             }
 
             // ---- Tier 1 (Cost 1): Doubled leading/trailing consonants & stray 'w' slips ----
-            fixTier1(surface, lowerSurface, rawKeystrokes, lowerRaw, settings)?.let {
+            fixTier1(surface, lowerSurface, rawKeystrokes, lowerRaw, settings, touchProfile)?.let {
                 return applyOriginalCase(it, surface)
             }
 
@@ -338,23 +468,23 @@ object VietTelexSlipFixer {
             }
 
             // ---- Tier 3 (Cost 3): Delete 1 QWERTY-adjacent stray character ----
-            fixTier3(surface, rawKeystrokes, asciiTelex, settings)?.let {
+            fixTier3(surface, rawKeystrokes, asciiTelex, settings, touchProfile)?.let {
                 return applyOriginalCase(it, surface)
             }
 
             // ---- Tier 4 (Cost 4): 1 QWERTY neighbor substitution (strictly common syllables) ----
-            fixTier4(surface, lowerSurface, rawKeystrokes, lowerRaw, asciiTelex, settings)?.let {
+            fixTier4(surface, lowerSurface, rawKeystrokes, lowerRaw, asciiTelex, settings, touchProfile)?.let {
                 return applyOriginalCase(it, surface)
             }
 
             // ---- Tier 4B: Common missing-key slips (e.g. koong -> không, khôg -> không, ngươf -> người) ----
-            fixMissingKey(lowerSurface, lowerRaw, asciiTelex, hasVnDiacritic, settings)?.let {
+            fixMissingKey(lowerSurface, lowerRaw, asciiTelex, hasVnDiacritic, settings, touchProfile)?.let {
                 return applyOriginalCase(it, surface)
             }
         }
 
         // ---- Tier 5 (Cost 5): Space-splitting (missing Space or bottom-row v/b/n/m slip) ----
-        fixTier5(lowerSurface, lowerRaw, hasVnDiacritic, settings)?.let {
+        fixTier5(lowerSurface, lowerRaw, hasVnDiacritic, settings, touchProfile)?.let {
             return applyOriginalCase(it, surface)
         }
 
@@ -396,6 +526,7 @@ object VietTelexSlipFixer {
         raw: String,
         lowerRaw: String,
         settings: VietTelexSettings.Values?,
+        touchProfile: TouchProfile? = null,
     ): String? {
         val candidates = LinkedHashSet<String>()
 
@@ -432,25 +563,42 @@ object VietTelexSlipFixer {
         // 1C: Stray 'w' removal (or 'w' -> 'e' when 'e' is present) on raw/surface
         val wSource = if ('w' in lowerRaw) lowerRaw else if ('w' in lowerSurface) lowerSurface else null
         if (wSource != null && wSource.length >= 3) {
+            val alignedWithTouches = touchProfile != null && wSource == lowerRaw
             val wIndices = wSource.indices.filter { it > 0 && wSource[it] == 'w' }.reversed()
+            val deleteScored = LinkedHashMap<String, Float?>()
             for (idx in wIndices) {
                 val withoutW = wSource.removeRange(idx, idx + 1)
                 val telex = if (withoutW.all { it.code < 128 }) withoutW else unicodeToTelex(withoutW)
                 composeCandidate(telex, settings, allowImplicitDiphthong = true)?.let { composed ->
-                    if (composed != withoutW) candidates.add(composed)
+                    if (composed != withoutW) {
+                        val bonus = if (alignedWithTouches) {
+                            touchProfile.distanceToKey(idx, 'w')?.let { offCenter ->
+                                offCenter.coerceIn(0f, 1.0f) * TIER1_W_SPATIAL_WEIGHT
+                            }
+                        } else null
+                        recordSpatialCandidate(deleteScored, composed, bonus)
+                    }
                 }
             }
-            pickBestCandidate(candidates)?.let { return it }
+            pickBestSpatialCandidate(deleteScored)?.let { return it }
 
             if ('e' in wSource) {
+                val replaceScored = LinkedHashMap<String, Float?>()
                 for (idx in wIndices) {
                     val replaced = wSource.substring(0, idx) + 'e' + wSource.substring(idx + 1)
                     val telex = if (replaced.all { it.code < 128 }) replaced else unicodeToTelex(replaced)
                     composeCandidate(telex, settings, allowImplicitDiphthong = false)?.let { composed ->
-                        if (hasBaseDiacritic(composed)) candidates.add(composed)
+                        if (hasBaseDiacritic(composed)) {
+                            val bonus = if (alignedWithTouches) {
+                                touchProfile.substitutionRatio(idx, 'w', 'e')?.let { ratio ->
+                                    (1.0f - ratio) * TIER1_W_SPATIAL_WEIGHT
+                                }
+                            } else null
+                            recordSpatialCandidate(replaceScored, composed, bonus)
+                        }
                     }
                 }
-                pickBestCandidate(candidates)?.let { return it }
+                pickBestSpatialCandidate(replaceScored)?.let { return it }
             }
         }
 
@@ -529,13 +677,14 @@ object VietTelexSlipFixer {
         raw: String,
         asciiTelex: String,
         settings: VietTelexSettings.Values?,
+        touchProfile: TouchProfile? = null,
     ): String? {
-        val candidates = LinkedHashSet<String>()
+        val candidateBonuses = LinkedHashMap<String, Float?>()
         val lowerSurface = surface.lowercase(VI_LOCALE)
         val lowerRaw = raw.lowercase(VI_LOCALE)
         val lowerAscii = asciiTelex.lowercase(VI_LOCALE)
 
-        fun tryDeletesOn(src: String, isUnicodeSource: Boolean) {
+        fun tryDeletesOn(src: String, isUnicodeSource: Boolean, alignedWithTouches: Boolean) {
             val len = src.length
             if (len < 3) return
             for (i in 0 until len) {
@@ -547,17 +696,30 @@ object VietTelexSlipFixer {
                 val nextKey = if (i + 1 < len) baseAsciiChar(src[i + 1]) else null
                 val prev2Key = if (i == len - 1 && i >= 2) baseAsciiChar(src[i - 2]) else null
 
-                val adjacentToNeighbor = (prevKey != null && isQwertyAdjacent(chKey, prevKey))
-                    || (nextKey != null && isQwertyAdjacent(chKey, nextKey))
-                    || (prev2Key != null && prev2Key in TELEX_MARK_KEYS && isQwertyAdjacent(chKey, prev2Key))
-                if (!adjacentToNeighbor) continue
+                val adjPrev = prevKey != null && isQwertyAdjacent(chKey, prevKey)
+                val adjNext = nextKey != null && isQwertyAdjacent(chKey, nextKey)
+                val adjPrev2 = prev2Key != null && prev2Key in TELEX_MARK_KEYS && isQwertyAdjacent(chKey, prev2Key)
+                if (!adjPrev && !adjNext && !adjPrev2) continue
 
                 val deleted = src.removeRange(i, i + 1)
                 if (deleted.length < 2) continue
                 if (deleted in PROTECTED_ENGLISH_WORDS || deleted in PROTECTED_CHAT_ABBREVIATIONS) continue
 
+                val spatialBonus: Float? = if (alignedWithTouches && touchProfile != null) {
+                    var bestRatio: Float? = null
+                    fun considerNeighbor(nb: Char?) {
+                        if (nb == null) return
+                        val r = touchProfile.substitutionRatio(i, chKey, nb) ?: return
+                        if (bestRatio == null || r < bestRatio!!) bestRatio = r
+                    }
+                    if (adjPrev) considerNeighbor(prevKey)
+                    if (adjNext) considerNeighbor(nextKey)
+                    if (adjPrev2) considerNeighbor(prev2Key)
+                    bestRatio?.let { (1.0f - it) * TIER3_SPATIAL_WEIGHT }
+                } else null
+
                 if (isUnicodeSource && isValidVietnameseSyllable(deleted)) {
-                    candidates.add(deleted)
+                    recordSpatialCandidate(candidateBonuses, deleted, spatialBonus)
                     continue
                 }
 
@@ -577,20 +739,20 @@ object VietTelexSlipFixer {
                         continue
                     }
                 }
-                candidates.add(composed)
+                recordSpatialCandidate(candidateBonuses, composed, spatialBonus)
             }
         }
 
         val hasVn = hasVietnameseUnicodeChar(lowerSurface)
-        tryDeletesOn(lowerSurface, isUnicodeSource = hasVn)
+        tryDeletesOn(lowerSurface, isUnicodeSource = hasVn, alignedWithTouches = !hasVn && lowerSurface == lowerRaw)
         if (lowerRaw != lowerSurface && lowerRaw.all { it.code < 128 }) {
-            tryDeletesOn(lowerRaw, isUnicodeSource = false)
+            tryDeletesOn(lowerRaw, isUnicodeSource = false, alignedWithTouches = true)
         }
         if (lowerAscii != lowerSurface && lowerAscii != lowerRaw && lowerAscii.all { it.code < 128 }) {
-            tryDeletesOn(lowerAscii, isUnicodeSource = false)
+            tryDeletesOn(lowerAscii, isUnicodeSource = false, alignedWithTouches = false)
         }
 
-        return pickBestCandidate(candidates)
+        return pickBestSpatialCandidate(candidateBonuses)
     }
 
     /**
@@ -608,9 +770,10 @@ object VietTelexSlipFixer {
         lowerRaw: String,
         asciiTelex: String,
         settings: VietTelexSettings.Values?,
+        touchProfile: TouchProfile? = null,
     ): String? {
         // Single QWERTY-neighbor substitution (strictly gated by VietCommonSyllables & length >= 2)
-        val candidates = LinkedHashSet<String>()
+        val candidateBonuses = LinkedHashMap<String, Float?>()
         val sources = buildList {
             if (lowerRaw.all { it.code < 128 }) add(lowerRaw)
             val la = asciiTelex.lowercase(VI_LOCALE)
@@ -619,6 +782,7 @@ object VietTelexSlipFixer {
 
         for (src in sources) {
             if (src.length < 3) continue
+            val alignedWithTouches = touchProfile != null && src == lowerRaw
             for (i in src.indices) {
                 val ch = src[i]
                 val neighbors = AdjacentKeyFixer.neighbors[ch] ?: continue
@@ -634,13 +798,21 @@ object VietTelexSlipFixer {
                     val substituted = src.substring(0, i) + nb + src.substring(i + 1)
                     if (substituted in PROTECTED_ENGLISH_WORDS || substituted in PROTECTED_CHAT_ABBREVIATIONS) continue
 
+                    val ratio = if (alignedWithTouches) touchProfile.substitutionRatio(i, ch, nb) else null
+                    val spatialBonus = ratio?.let { (1.0f - it) * TIER4_SPATIAL_WEIGHT }
+
                     val direct = composeCandidate(substituted, settings, allowImplicitDiphthong = false)
                     if (direct != null
                         && direct.codePointCount(0, direct.length) >= 2
                         && VietCommonSyllables.isCommon(direct)
                         && (i > 0 || isVowelChar(ch) || VietCommonSyllables.frequency(direct) >= 200)
                     ) {
-                        candidates.add(direct)
+                        val isFarOpposite = ratio != null
+                            && ratio > TIER4_FAR_NEIGHBOR_MAX_RATIO
+                            && VietCommonSyllables.frequency(direct) < TIER4_FAR_NEIGHBOR_PROTECTED_FREQ
+                        if (!isFarOpposite) {
+                            recordSpatialCandidate(candidateBonuses, direct, spatialBonus)
+                        }
                     } else if (i > 0 && (nb == 'a' || nb == 'e' || nb == 'o')) {
                         // Also try circumflex doubling (e.g. khpng -> p->oo -> khoong -> không)
                         val doubled = src.substring(0, i) + nb + nb + src.substring(i + 1)
@@ -650,14 +822,19 @@ object VietTelexSlipFixer {
                             && VietCommonSyllables.isCommon(circ)
                             && (i > 0 || isVowelChar(ch) || VietCommonSyllables.frequency(circ) >= 200)
                         ) {
-                            candidates.add(circ)
+                            val isFarOpposite = ratio != null
+                                && ratio > TIER4_FAR_NEIGHBOR_MAX_RATIO
+                                && VietCommonSyllables.frequency(circ) < TIER4_FAR_NEIGHBOR_PROTECTED_FREQ
+                            if (!isFarOpposite) {
+                                recordSpatialCandidate(candidateBonuses, circ, spatialBonus)
+                            }
                         }
                     }
                 }
             }
         }
 
-        return pickBestCandidate(candidates)
+        return pickBestSpatialCandidate(candidateBonuses)
     }
 
     private val MISSING_KEY_LETTERS = charArrayOf(
@@ -726,6 +903,7 @@ object VietTelexSlipFixer {
         asciiTelex: String,
         hasVnDiacritic: Boolean,
         settings: VietTelexSettings.Values?,
+        touchProfile: TouchProfile? = null,
     ): String? {
         val sources = buildList {
             if (lowerRaw.all { it.code < 128 }) add(lowerRaw)
@@ -733,7 +911,21 @@ object VietTelexSlipFixer {
             if (la.all { it.code < 128 } && la !in this) add(la)
         }
 
-        val candidates = LinkedHashSet<String>()
+        fun insertionDriftBonus(src: String, insertIdx: Int, ins: Char, alignedWithTouches: Boolean): Float? {
+            if (!alignedWithTouches || touchProfile == null) return null
+            var bestDrift: Float? = null
+            if (insertIdx > 0) {
+                val prevDrift = touchProfile.driftTowardKey(insertIdx - 1, src[insertIdx - 1], ins)
+                if (prevDrift != null && (bestDrift == null || prevDrift > bestDrift)) bestDrift = prevDrift
+            }
+            if (insertIdx < src.length) {
+                val nextDrift = touchProfile.driftTowardKey(insertIdx, src[insertIdx], ins)
+                if (nextDrift != null && (bestDrift == null || nextDrift > bestDrift)) bestDrift = nextDrift
+            }
+            return bestDrift?.let { it * MISSING_KEY_DRIFT_WEIGHT }
+        }
+
+        val candidates = LinkedHashMap<String, Float?>()
 
         // Rule M1: Initial 'k' + non-{i,e,y} vowel -> missing 'h' in 'kh' onset (koong -> không, kông -> không)
         for (src in sources) {
@@ -744,11 +936,12 @@ object VietTelexSlipFixer {
                     && hasBaseDiacritic(composed)
                     && VietCommonSyllables.frequency(composed) >= 160
                 ) {
-                    candidates.add(composed)
+                    val bonus = insertionDriftBonus(src, 1, 'h', src == lowerRaw)
+                    recordSpatialCandidate(candidates, composed, bonus)
                 }
             }
         }
-        pickBestCandidate(candidates)?.let { return it }
+        pickBestSpatialCandidate(candidates)?.let { return it }
 
         // Rule M2: Missing 1 structural (non-tone) letter in strongly-Vietnamese broken words
         if (hasVnDiacritic) {
@@ -767,7 +960,19 @@ object VietTelexSlipFixer {
                             && hasVietnameseUnicodeChar(composed)
                             && VietCommonSyllables.frequency(composed) >= minFreq
                         ) {
-                            candidates.add(composed)
+                            recordSpatialCandidate(candidates, composed, null)
+                        }
+                    }
+                }
+                // Also enrich candidates with neighbor-touch drift when raw ASCII keystrokes are available
+                if (touchProfile != null && lowerRaw.all { it.code < 128 } && lowerRaw.length >= 4 && candidates.size >= 2) {
+                    for (i in 1 until lowerRaw.length) {
+                        for (ins in MISSING_KEY_LETTERS) {
+                            val inserted = lowerRaw.substring(0, i) + ins + lowerRaw.substring(i)
+                            val composed = composeStrict(inserted, settings) ?: continue
+                            if (candidates.containsKey(composed)) {
+                                recordSpatialCandidate(candidates, composed, insertionDriftBonus(lowerRaw, i, ins, true))
+                            }
                         }
                     }
                 }
@@ -795,7 +1000,7 @@ object VietTelexSlipFixer {
                     }
                 }
             }
-            return pickBestCandidate(candidates)
+            return pickBestSpatialCandidate(candidates)
         }
 
         // Pure ASCII: require strong non-English Telex signal and avoid English endings (-n/-t/-k/-e/etc.)
@@ -807,19 +1012,21 @@ object VietTelexSlipFixer {
                 || (("oo" in src || "aa" in src || "ee" in src) && src.last() in "gch")
             if (!hasStrongTelexMarker) continue
 
+            val alignedWithTouches = src == lowerRaw
             for (i in 1 until src.length) {
                 for (ins in MISSING_KEY_LETTERS) {
                     val inserted = src.substring(0, i) + ins + src.substring(i)
                     if (inserted in PROTECTED_ENGLISH_WORDS || inserted in PROTECTED_CHAT_ABBREVIATIONS) continue
                     val composed = composeStrict(inserted, settings) ?: continue
                     if (hasBaseDiacritic(composed) && VietCommonSyllables.frequency(composed) >= 195) {
-                        candidates.add(composed)
+                        val bonus = insertionDriftBonus(src, i, ins, alignedWithTouches)
+                        recordSpatialCandidate(candidates, composed, bonus)
                     }
                 }
             }
         }
 
-        return pickBestCandidate(candidates)
+        return pickBestSpatialCandidate(candidates)
     }
 
     /**
@@ -839,6 +1046,7 @@ object VietTelexSlipFixer {
         val strongSignals: Int,
         val minFreq: Int,
         val sumFreq: Int,
+        val spatialBonus: Int = 0,
     )
 
     private fun fixTier5(
@@ -846,6 +1054,7 @@ object VietTelexSlipFixer {
         lowerRaw: String,
         hasVnDiacritic: Boolean,
         settings: VietTelexSettings.Values?,
+        touchProfile: TouchProfile? = null,
     ): String? {
         val sources = buildList {
             if (lowerSurface.length in 4..20) add(lowerSurface)
@@ -874,12 +1083,18 @@ object VietTelexSlipFixer {
         for (src in sources) {
             if (src.length < 5) continue
             val srcHasVn = hasVnDiacritic && hasVietnameseUnicodeChar(src)
+            val alignedWithTouches = touchProfile != null && src == lowerRaw
             for (mid in 2..(src.length - 3)) {
-                if (src[mid] !in SPACE_SLIP_BOTTOM_KEYS) continue
+                val midChar = src[mid]
+                if (midChar !in SPACE_SLIP_BOTTOM_KEYS) continue
                 val rawLeft = src.substring(0, mid)
                 val rawRight = src.substring(mid + 1)
-                evaluateTier5Pair(src, srcHasVn, rawLeft, rawRight, settings)?.let {
-                    slipCandidates.add(it)
+                evaluateTier5Pair(src, srcHasVn, rawLeft, rawRight, settings)?.let { cand ->
+                    val bonus = if (alignedWithTouches) {
+                        val drift = touchProfile.spaceProximityDrift(mid, midChar)
+                        if (drift != null) (drift * TIER5_SPACE_DRIFT_WEIGHT).toInt() else 0
+                    } else 0
+                    slipCandidates.add(if (bonus != 0) cand.copy(spatialBonus = bonus) else cand)
                 }
             }
         }
@@ -985,6 +1200,8 @@ object VietTelexSlipFixer {
         return candidates.maxWithOrNull(
             compareBy<Tier5Candidate>(
                 { it.strongSignals },
+                { it.minFreq + it.spatialBonus },
+                { it.sumFreq + it.spatialBonus },
                 { it.minFreq },
                 { it.sumFreq },
             )
@@ -1277,6 +1494,37 @@ object VietTelexSlipFixer {
         if (mods.isNotEmpty()) bases.append(mods)
         if (tone != null) bases.append(tone)
         return bases.toString()
+    }
+
+    private fun recordSpatialCandidate(
+        map: MutableMap<String, Float?>,
+        candidate: String,
+        spatialBonus: Float?,
+    ) {
+        if (!map.containsKey(candidate)) {
+            map[candidate] = spatialBonus
+            return
+        }
+        val existing = map[candidate]
+        if (spatialBonus != null && (existing == null || spatialBonus > existing)) {
+            map[candidate] = spatialBonus
+        }
+    }
+
+    private fun pickBestSpatialCandidate(candidates: Map<String, Float?>): String? {
+        if (candidates.isEmpty()) return null
+        if (candidates.size == 1) return candidates.keys.first()
+        val hasSpatialSignal = candidates.values.any { it != null }
+        if (!hasSpatialSignal) return pickBestCandidate(candidates.keys)
+        return candidates.entries.maxWithOrNull(
+            compareBy<Map.Entry<String, Float?>>(
+                { syllableFrequency(it.key).toFloat() + (it.value ?: 0f) },
+                { VietCommonSyllables.frequency(it.key) },
+                { syllableFrequency(it.key) },
+                { if (hasBaseDiacritic(it.key)) 1 else 0 },
+                { it.key.length },
+            )
+        )?.key
     }
 
     private fun pickBestCandidate(candidates: Collection<String>): String? {

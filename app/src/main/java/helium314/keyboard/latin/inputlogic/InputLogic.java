@@ -321,7 +321,8 @@ public final class InputLogic {
     public void finishComposingForAiProofread(@NonNull final SettingsValues settingsValues) {
         if (!mWordComposer.isComposingWord()) return;
         mConnection.beginBatchEdit();
-        VietTelexHooks.finishBoundary(mWordComposer, mConnection, settingsValues, true);
+        VietTelexHooks.finishBoundary(mWordComposer, mConnection, settingsValues, true, false,
+                KeyboardSwitcher.getInstance().getKeyboard());
         final String typedWord = mWordComposer.getTypedWord();
         if (!typedWord.isEmpty()) {
             mConnection.commitText(typedWord, 1);
@@ -799,10 +800,12 @@ public final class InputLogic {
             } else if (mWordComposer.isSingleLetter()) {
                 mWordComposer.setCapitalizedModeAtStartComposingTime(inputTransaction.getShiftState());
             }
+            VietTelexHooks.recordConsumedTouchPointer(mWordComposer, event);
             setComposingTextInternal(getTextWithUnderline(mWordComposer.getTypedWord()), 1);
             inputTransaction.setDidAffectContents();
             inputTransaction.setRequiresUpdateSuggestions();
         } else if (event.getKeyCode() == KeyCode.DELETE) {
+            VietTelexHooks.recordConsumedTouchPointer(mWordComposer, event);
             mSpaceState = SpaceState.NONE;
             mDeleteCount++;
             mConnection.commitText("", 1);
@@ -1276,7 +1279,8 @@ public final class InputLogic {
         }
         // isComposingWord() may have changed since we stored wasComposing
         if (mWordComposer.isComposingWord()) {
-            VietTelexHooks.finishBoundary(mWordComposer, mConnection, settingsValues, true, Constants.CODE_SPACE == codePoint);
+            VietTelexHooks.finishBoundary(mWordComposer, mConnection, settingsValues, true, Constants.CODE_SPACE == codePoint,
+                    KeyboardSwitcher.getInstance().getKeyboard());
             if (settingsValues.mAutoCorrectEnabled && ! isInlineEmojiSearchAction()
                     && !VietTelexHooks.hasPendingSlipFix(mWordComposer)) {
                 final String separator = shouldAvoidSendingCode ? LastComposedWord.NOT_A_SEPARATOR
@@ -2278,7 +2282,8 @@ public final class InputLogic {
      */
     private void commitBeforeEditorAction(final SettingsValues settingsValues) {
         if (mWordComposer.isComposingWord() && !isInlineEmojiSearchAction()) {
-            VietTelexHooks.finishBoundary(mWordComposer, mConnection, settingsValues, true);
+            VietTelexHooks.finishBoundary(mWordComposer, mConnection, settingsValues, true, false,
+                KeyboardSwitcher.getInstance().getKeyboard());
             commitTyped(settingsValues, LastComposedWord.NOT_A_SEPARATOR);
         }
         VietTelexHooks.recordPersonalLearnOnCommitWithoutSeparator(mWordComposer, mConnection, mLatinIME);

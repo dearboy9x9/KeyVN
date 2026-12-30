@@ -193,6 +193,7 @@ class VietTelexCombiner : Combiner {
         prevWord: String? = null,
         prevIsSentenceStart: Boolean = true,
         allowBigramAutoFix: Boolean = true,
+        touchProfile: VietTelexSlipFixer.TouchProfile? = null,
     ): String {
         val vs = VietTelexSettings.current
         syncSettings(vs)
@@ -221,6 +222,7 @@ class VietTelexCombiner : Combiner {
                 isSentenceStart = isSentenceStart,
                 settings = vs,
                 prevWord = effectivePrev,
+                touchProfile = touchProfile,
             )
             if (fixed != null && fixed != tail) {
                 engine.forgetLastCommit()
