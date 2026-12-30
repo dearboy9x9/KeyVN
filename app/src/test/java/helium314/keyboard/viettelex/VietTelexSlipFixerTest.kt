@@ -689,6 +689,58 @@ class VietTelexSlipFixerTest {
         assertEquals("báo", VietTelexSlipFixer.fix("baod", touchProfile = partialProfile))
     }
 
+    // ---- Dev4: General trailing stray consonant recovery & anti-junk protection ----
+
+    @Test
+    fun dev4_trailingStrayConsonantFixesBothOrdersAndMarkedSyllables() {
+        // Both keystroke orders for vậyh (v-a-a-y-j-h and v-a-a-y-h-j)
+        assertEquals("vậy", VietTelexSlipFixer.fix("vaayjh", committedWord = "vậyh"))
+        assertEquals("vậy", VietTelexSlipFixer.fix("vaayhj", committedWord = "vaayhj"))
+        assertEquals("Vậy", VietTelexSlipFixer.fix("Vaayjh", committedWord = "Vậyh", isSentenceStart = true))
+        assertEquals("Vậy", VietTelexSlipFixer.fix("Vaayhj", committedWord = "Vaayhj", isSentenceStart = true))
+
+        // Tone-folded ASCII orders (n-a-y-f-h / n-a-y-h-f) & marked orders (nàyh, đấyh, mớih, rồih, đượch, tôih)
+        assertEquals("này", VietTelexSlipFixer.fix("nayfh", committedWord = "nayfh"))
+        assertEquals("này", VietTelexSlipFixer.fix("nayhf", committedWord = "nayhf"))
+        assertEquals("này", VietTelexSlipFixer.fix("nàyh"))
+        assertEquals("đấy", VietTelexSlipFixer.fix("ddaaysh", committedWord = "đấyh"))
+        assertEquals("đấy", VietTelexSlipFixer.fix("ddaayhs", committedWord = "ddaayhs"))
+        assertEquals("mới", VietTelexSlipFixer.fix("mowish", committedWord = "mớih"))
+        assertEquals("rồi", VietTelexSlipFixer.fix("rooifh", committedWord = "rồih"))
+        assertEquals("được", VietTelexSlipFixer.fix("dduowcjh", committedWord = "đượch"))
+        assertEquals("tôi", VietTelexSlipFixer.fix("tooik", committedWord = "tôik"))
+
+        // Still preserves missing-n before -g words (must NOT drop 'g' to khô/cũ)
+        assertEquals("không", VietTelexSlipFixer.fix("khôg"))
+        assertEquals("cũng", VietTelexSlipFixer.fix("cũg"))
+        assertEquals("những", VietTelexSlipFixer.fix("nhữg"))
+
+        // Still preserves English words ending in -h / -th / -gh
+        for (en in listOf("both", "path", "with", "high", "bath", "math", "cash", "push", "wish", "fish")) {
+            assertNull("English word '$en' must not be altered", VietTelexSlipFixer.fix(en))
+            assertFalse("English word '$en' must not be candidate for learning", VietTelexSlipFixer.isCandidateRawWrongForLearning(en))
+        }
+
+        // Valid Vietnamese syllables like thanh / đường must never be altered or treated as rawWrong
+        assertNull(VietTelexSlipFixer.fix("thanh"))
+        assertNull(VietTelexSlipFixer.fix("đường"))
+        assertFalse(VietTelexSlipFixer.isCandidateRawWrongForLearning("thanh"))
+        assertFalse(VietTelexSlipFixer.isCandidateRawWrongForLearning("đường"))
+        assertFalse(VietTelexSlipFixer.isValidPersonalTypoPair("thanh", "than"))
+        assertFalse(VietTelexSlipFixer.isValidPersonalTypoPair("đường", "đườn"))
+
+        // Multi-char stray typo not covered by static rules remains null until learned personally
+        assertNull(VietTelexSlipFixer.fix("khôngpq"))
+        assertTrue(VietTelexSlipFixer.isValidPersonalTypoPair("khôngpq", "không"))
+
+        // Invalid Vietnamese typo token detector for suggestion strip sanitization
+        assertTrue(VietTelexSlipFixer.isInvalidVietnameseTypoToken("vậyh"))
+        assertFalse(VietTelexSlipFixer.isInvalidVietnameseTypoToken("vậy"))
+        assertFalse(VietTelexSlipFixer.isInvalidVietnameseTypoToken("thanh"))
+        assertFalse(VietTelexSlipFixer.isInvalidVietnameseTypoToken("both"))
+        assertFalse(VietTelexSlipFixer.isInvalidVietnameseTypoToken("vậyh", ignoredWords = setOf("vậyh")))
+    }
+
     /** Lightweight pure-JVM SharedPreferences stub for fast whitelist tests without Robolectric. */
     private class InMemorySharedPreferences : SharedPreferences {
         private val data = LinkedHashMap<String, Any?>()

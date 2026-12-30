@@ -2125,6 +2125,19 @@ class TelexEngine {
             'ơ'.code -> "ow"; 'ư'.code -> "uw"; 'đ'.code -> "dd"; else -> null
         }
 
+        /**
+         * Returns `true` when [word] (pure ASCII letters) is a known English word in the
+         * built-in collision or context lexicons, so offline slip-fixing and personal learning
+         * never corrupt or learn real English words (e.g. `both`, `path`, `with`, `high`).
+         */
+        @JvmStatic
+        fun isKnownEnglishWord(word: String): Boolean {
+            if (word.length !in 2..16) return false
+            val lower = word.lowercase()
+            for (ch in lower) if (ch !in 'a'..'z') return false
+            return EnglishCollisions.words.contains(lower) || EnglishContextWords.words.contains(lower)
+        }
+
         private fun vniMarkExpansion(c: Int): String? = when (c) {
             'â'.code -> "a6"; 'ê'.code -> "e6"; 'ô'.code -> "o6"; 'ơ'.code -> "o7"
             'ư'.code -> "u7"; 'ă'.code -> "a8"; 'đ'.code -> "d9"; else -> null

@@ -12,6 +12,7 @@ import helium314.keyboard.latin.RichInputConnection
 import helium314.keyboard.latin.common.StringUtils
 import helium314.keyboard.latin.settings.Settings
 import java.util.ArrayList
+import java.util.Locale
 
 /**
  * Vietnamese Telex combiner powered by [TelexEngine] from VietTelex.
@@ -19,10 +20,15 @@ import java.util.ArrayList
 class VietTelexCombiner : Combiner {
     data class SlipFixRecord(val originalWord: String, val fixedWord: String)
     data class RetroBigramFixRecord(val originalPrev: String, val fixedPrev: String, val currWord: String)
-    data class PendingSlipUndo(val originalWord: String, val fixedWord: String, val separator: String)
+    data class PendingSlipUndo(
+        val originalWord: String,
+        val fixedWord: String,
+        val separator: String,
+        val expectedCursorEnd: Int = -1,
+    )
 
     enum class PersonalLearnStage {
-        JUST_COMMITTED_SPACE,
+        JUST_COMMITTED_SEPARATOR,
         DELETING_RAW_WRONG,
         DELETED_AWAITING_REPLACEMENT,
     }
@@ -34,6 +40,8 @@ class VietTelexCombiner : Combiner {
         val anchorBeforeWord: String,
         val deletedIntoWrongWord: Boolean = false,
         val wrongSurfaceLen: Int = rawWrong.length,
+        val separatorLen: Int = 0,
+        val latestCandidateWord: String? = null,
     )
 
     val engine = TelexEngine()
@@ -48,6 +56,7 @@ class VietTelexCombiner : Combiner {
     var lastCommittedWord: String? = null
     var lastCommittedRaw: String? = null
     var personalLearnState: PersonalLearnState? = null
+    var undoImmuneWord: String? = null
 
     fun syncSettings(vs: VietTelexSettings.Values? = VietTelexSettings.current) {
         if (vs == null) return
@@ -96,6 +105,7 @@ class VietTelexCombiner : Combiner {
         lastCommittedWord = null
         lastCommittedRaw = null
         personalLearnState = null
+        undoImmuneWord = null
     }
 
     override fun processEvent(previousEvents: ArrayList<Event>?, event: Event): Event {
@@ -227,36 +237,68 @@ class VietTelexCombiner : Combiner {
         boundaryCommittedWord?.let { return it }
         pendingSeedWord?.let { w ->
             pendingSeedWord = null
-            boundaryCommittedWord = w
             lastSlipFix = null
             lastRetroBigramFix = null
-            lastCommittedWord = w
+            val isImmune = undoImmuneWord != null && undoImmuneWord == w.lowercase(VI_LOCALE)
+            val slipEnabled = applySlipFix && !isImmune && (vs?.telexSlipFix ?: VietTelexSettings.DEFAULT)
+            val effectivePrev = if (allowBigramAutoFix) prevWord else null
+            val fixed = if (slipEnabled) {
+                VietTelexSlipFixer.fix(
+                    rawKeystrokes = w,
+                    committedWord = w,
+                    isSentenceStart = isSentenceStart,
+                    settings = vs,
+                    prevWord = effectivePrev,
+                    touchProfile = null,
+                )
+            } else null
+            val result = if (fixed != null && fixed != w) {
+                engine.forgetLastCommit()
+                lastSlipFix = SlipFixRecord(originalWord = w, fixedWord = fixed)
+                fixed
+            } else {
+                w
+            }
+            boundaryCommittedWord = result
+            lastCommittedWord = result
             lastCommittedRaw = w
-            return w
+            return result
         }
         val autoRestore = vs?.autoRestore ?: true
         val rawBeforeCommit = if (!engine.isEmpty) engine.rawKeystrokes else null
         val tail = if (!engine.isEmpty) engine.commitText(autoRestore) else ""
+        val prefix = committedPrefix.toString()
+        val combinedWord = if (prefix.isEmpty()) tail else prefix + tail
+        val combinedRaw = when {
+            prefix.isEmpty() -> rawBeforeCommit
+            rawBeforeCommit != null -> prefix + rawBeforeCommit
+            else -> combinedWord
+        }
         lastSlipFix = null
         lastRetroBigramFix = null
-        val slipEnabled = applySlipFix && committedPrefix.isEmpty() && rawBeforeCommit != null
+        val isImmune = undoImmuneWord != null && (
+            undoImmuneWord == combinedWord.lowercase(VI_LOCALE)
+                || (combinedRaw != null && undoImmuneWord == combinedRaw.lowercase(VI_LOCALE))
+            )
+        val slipEnabled = applySlipFix && !isImmune && combinedWord.isNotEmpty()
             && (vs?.telexSlipFix ?: VietTelexSettings.DEFAULT)
+            && (prefix.isEmpty() || combinedWord.all { it.isLetter() })
         val effectivePrev = if (allowBigramAutoFix) prevWord else null
-        val fixedTail = if (slipEnabled) {
+        val result = if (slipEnabled && combinedRaw != null) {
             val fixed = VietTelexSlipFixer.fix(
-                rawKeystrokes = rawBeforeCommit,
-                committedWord = tail,
+                rawKeystrokes = combinedRaw,
+                committedWord = combinedWord,
                 isSentenceStart = isSentenceStart,
                 settings = vs,
                 prevWord = effectivePrev,
-                touchProfile = touchProfile,
+                touchProfile = if (prefix.isEmpty()) touchProfile else null,
             )
-            if (fixed != null && fixed != tail) {
+            if (fixed != null && fixed != combinedWord) {
                 engine.forgetLastCommit()
-                lastSlipFix = SlipFixRecord(originalWord = tail, fixedWord = fixed)
+                lastSlipFix = SlipFixRecord(originalWord = combinedWord, fixedWord = fixed)
                 fixed
             } else {
-                if (!effectivePrev.isNullOrEmpty() && tail.isNotEmpty()) {
+                if (prefix.isEmpty() && !effectivePrev.isNullOrEmpty() && tail.isNotEmpty()) {
                     val retroPrev = VietTelexSlipFixer.fixRetroactiveBigram(
                         prevWord = effectivePrev,
                         currWord = tail,
@@ -271,17 +313,16 @@ class VietTelexCombiner : Combiner {
                         )
                     }
                 }
-                tail
+                combinedWord
             }
         } else {
-            tail
+            combinedWord
         }
-        val result = if (committedPrefix.isEmpty()) fixedTail else committedPrefix.toString() + fixedTail
         committedPrefix.setLength(0)
         isResumedLocked = false
         boundaryCommittedWord = result
         lastCommittedWord = result
-        lastCommittedRaw = rawBeforeCommit ?: result
+        lastCommittedRaw = combinedRaw ?: result
         return result
     }
 
@@ -405,9 +446,11 @@ class VietTelexCombiner : Combiner {
         lastCommittedWord = null
         lastCommittedRaw = null
         personalLearnState = null
+        undoImmuneWord = null
     }
 
     companion object {
+        private val VI_LOCALE = Locale("vi", "VN")
         /** Keys that may transform an already typed word: tone/horn keys and the doubling vowels / d. */
         private fun isReEditKey(ch: Char) = ReEdit.isTransformKey(ch, false) || ch.lowercaseChar() in "aeod"
 

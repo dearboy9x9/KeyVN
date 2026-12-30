@@ -4,6 +4,7 @@ package helium314.keyboard.viettelex
 import com.viettelex.keyboard.AdjacentKeyFixer
 import com.viettelex.keyboard.VNSuggest
 import com.viettelex.telexcore.SyllableValidator
+import com.viettelex.telexcore.TelexEngine
 import java.util.Locale
 
 /**
@@ -262,6 +263,9 @@ object VietTelexSlipFixer {
         "head", "hand", "part", "place", "point", "right", "great", "small", "large",
         "short", "first", "after", "under", "never", "every", "still", "might", "could",
         "should", "about", "there", "their", "these", "those", "other", "water",
+        "both", "high", "bath", "math", "each", "much", "such", "rich", "truth", "youth",
+        "month", "north", "south", "earth", "birth", "death", "light", "night", "sight",
+        "cash", "dash", "wash", "fish", "dish", "push", "rush", "mesh", "bush", "hash", "rash",
         "hello", "sorry", "thank", "thanks", "please", "money", "happy", "party",
         "coffee", "school", "office", "market", "system", "design", "format", "export",
         // Brands, proper places & everyday English words guarded against Tier-5 space-splitting
@@ -472,6 +476,13 @@ object VietTelexSlipFixer {
                 return applyOriginalCase(it, surface)
             }
 
+            // ---- Tier 3B: Toned Vietnamese syllable + 1 stray trailing consonant (e.g. vậyh -> vậy, mớih -> mới) ----
+            if (hasVnDiacritic && extractTone(lowerSurface) != null) {
+                fixTrailingStrayCharOnMarkedSyllable(lowerSurface)?.let {
+                    return applyOriginalCase(it, surface)
+                }
+            }
+
             // ---- Tier 4 (Cost 4): 1 QWERTY neighbor substitution (strictly common syllables) ----
             fixTier4(surface, lowerSurface, rawKeystrokes, lowerRaw, asciiTelex, settings, touchProfile)?.let {
                 return applyOriginalCase(it, surface)
@@ -480,6 +491,13 @@ object VietTelexSlipFixer {
             // ---- Tier 4B: Common missing-key slips (e.g. koong -> không, khôg -> không, ngươf -> người) ----
             fixMissingKey(lowerSurface, lowerRaw, asciiTelex, hasVnDiacritic, settings, touchProfile)?.let {
                 return applyOriginalCase(it, surface)
+            }
+
+            // ---- Tier 4C: Toneless marked syllable + 1 stray trailing consonant fallback (e.g. tôik -> tôi, đâyh -> đây) ----
+            if (hasVnDiacritic && extractTone(lowerSurface) == null) {
+                fixTrailingStrayCharOnMarkedSyllable(lowerSurface)?.let {
+                    return applyOriginalCase(it, surface)
+                }
             }
         }
 
@@ -699,7 +717,10 @@ object VietTelexSlipFixer {
                 val adjPrev = prevKey != null && isQwertyAdjacent(chKey, prevKey)
                 val adjNext = nextKey != null && isQwertyAdjacent(chKey, nextKey)
                 val adjPrev2 = prev2Key != null && prev2Key in TELEX_MARK_KEYS && isQwertyAdjacent(chKey, prev2Key)
-                if (!adjPrev && !adjNext && !adjPrev2) continue
+                val adjBeforeTone = i == len - 1 && i >= 2
+                    && prevKey != null && prevKey in TELEX_MARK_KEYS
+                    && prev2Key != null && isQwertyAdjacent(chKey, prev2Key)
+                if (!adjPrev && !adjNext && !adjPrev2 && !adjBeforeTone) continue
 
                 val deleted = src.removeRange(i, i + 1)
                 if (deleted.length < 2) continue
@@ -714,7 +735,7 @@ object VietTelexSlipFixer {
                     }
                     if (adjPrev) considerNeighbor(prevKey)
                     if (adjNext) considerNeighbor(nextKey)
-                    if (adjPrev2) considerNeighbor(prev2Key)
+                    if (adjPrev2 || adjBeforeTone) considerNeighbor(prev2Key)
                     bestRatio?.let { (1.0f - it) * TIER3_SPATIAL_WEIGHT }
                 } else null
 
@@ -753,6 +774,62 @@ object VietTelexSlipFixer {
         }
 
         return pickBestSpatialCandidate(candidateBonuses)
+    }
+
+    /**
+     * General trailing stray-key recovery for broken words that ALREADY carry Vietnamese Unicode
+     * diacritics (e.g. `vậyh -> vậy`, `nàyh -> này`, `đấyh -> đấy`, `mớih -> mới`, `đượch -> được`):
+     * when dropping the single trailing ASCII consonant yields a UNIQUE common valid Vietnamese
+     * syllable among all 1-character deletions of [lowerSurface], return that syllable.
+     *
+     * Explicitly defers `-g` endings where inserting `n` forms a common `-ng` syllable
+     * (`khôg -> không`, `cũg -> cũng`, `nhữg -> những`) to [fixMissingKey].
+     */
+    private fun fixTrailingStrayCharOnMarkedSyllable(lowerSurface: String): String? {
+        if (lowerSurface.length !in 3..10) return null
+        val last = lowerSurface.last()
+        if (last !in 'a'..'z' || isVowelChar(last)) return null
+        val trimmed = lowerSurface.dropLast(1)
+        if (trimmed.length < 2) return null
+        if (!isValidVietnameseSyllable(trimmed) || !VietCommonSyllables.isCommon(trimmed)) return null
+
+        // Preserve missing-'n' before '-g' words (khôg -> không, cũg -> cũng, nhữg -> những).
+        if (last == 'g') {
+            val withNg = trimmed + "ng"
+            if (isValidVietnameseSyllable(withNg) && VietCommonSyllables.isCommon(withNg)) {
+                return null
+            }
+        }
+
+        // Enforce uniqueness: no other 1-character deletion may produce a different valid common syllable.
+        for (i in 0 until lowerSurface.length - 1) {
+            if (i == 0 && !isVowelChar(lowerSurface[0]) && isVowelChar(lowerSurface[1])) continue
+            val alt = lowerSurface.removeRange(i, i + 1)
+            if (alt != trimmed && alt.length >= 2 && isValidVietnameseSyllable(alt) && VietCommonSyllables.isCommon(alt)) {
+                return null
+            }
+        }
+        return trimmed
+    }
+
+    /**
+     * Returns `true` when [word] is an invalid single-token Vietnamese diacritic typo
+     * (e.g. `vậyh`) that should be pruned from suggestion strip / user history pollution.
+     * Respects [ignoredWords], valid Vietnamese syllables, multi-word phrases, numbers, and ASCII words.
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun isInvalidVietnameseTypoToken(
+        word: String,
+        ignoredWords: Set<String> = VietTelexSettings.ignoredWords,
+    ): Boolean {
+        if (word.length !in 2..16) return false
+        if (!word.all { it.isLetter() }) return false
+        if (!hasVietnameseUnicodeChar(word)) return false
+        val lower = word.lowercase(VI_LOCALE)
+        if (lower in ignoredWords || lower in PROTECTED_CHAT_ABBREVIATIONS) return false
+        if (isAllCapsWord(word) || hasMixedInternalCaps(word)) return false
+        return !isValidVietnameseSyllable(word)
     }
 
     /**
@@ -1258,13 +1335,15 @@ object VietTelexSlipFixer {
         if (rawLower == corrLower) return false
         if (!isCandidateRawWrongForLearning(rawWrong, ignoredWords = ignoredWords)) return false
         if (!isValidVietnameseSyllable(correctedWord)) return false
-        if (kotlin.math.abs(rawLower.length - corrLower.length) > 2) return false
+        val rawTelex = if (rawLower.all { it.code < 128 }) rawLower else unicodeToTelex(rawLower)
+        val corrTelex = unicodeToTelex(corrLower)
+        if (kotlin.math.abs(rawLower.length - corrLower.length) > 2
+            && kotlin.math.abs(rawTelex.length - corrTelex.length) > 2
+        ) return false
 
         val surfaceDist = damerauLevenshtein(rawLower, corrLower)
         val rawLoose = if (rawLower.all { it.code < 128 }) composeLoose(rawLower) else rawLower
         val looseSurfaceDist = if (rawLoose != rawLower) damerauLevenshtein(rawLoose, corrLower) else surfaceDist
-        val rawTelex = if (rawLower.all { it.code < 128 }) rawLower else unicodeToTelex(rawLower)
-        val corrTelex = unicodeToTelex(corrLower)
         val telexDist = damerauLevenshtein(rawTelex, corrTelex)
         val baseDist = damerauLevenshtein(
             stripAllVietnameseDiacritics(rawLoose),
@@ -1548,11 +1627,17 @@ object VietTelexSlipFixer {
 
     private fun isProtectedEnglish(lower: String): Boolean {
         if (lower in PROTECTED_ENGLISH_WORDS) return true
+        if (TelexEngine.isKnownEnglishWord(lower)) return true
         // Standard Vietnamese syllables never start with f, j, w, z
         if (lower[0] in "fjwz") return true
         if ("ck" in lower) return true
         for (cluster in ENGLISH_CONSONANT_CLUSTERS) {
             if (lower.startsWith(cluster)) return true
+        }
+        if (lower.length >= 4 && (lower.endsWith("th") || lower.endsWith("gh") || lower.endsWith("sh"))) {
+            val hasStrongTelexMarker = lower.startsWith("dd") || 'w' in lower || 'j' in lower
+                || "aa" in lower || "ee" in lower || "oo" in lower
+            if (!hasStrongTelexMarker) return true
         }
         if (lower.length >= 5) {
             for (suffix in ENGLISH_SUFFIXES) {
@@ -1646,6 +1731,8 @@ object VietTelexSlipFixer {
     private fun isClearlyNonEnglishSlip(prev: Char?, ch: Char, next: Char?): Boolean {
         if (prev == 'j' || ch == 'j' || next == 'j') return true
         if (prev == 'w' || ch == 'w' || next == 'w') return true
+        if (ch == 'h' && ((prev != null && prev in "fjx") || (next != null && next in "fjx"))) return true
+        if (next == null && ch == 'h' && prev == 'r') return true
         if (prev == 'f' && ch in "gdcvt") return true
         if (prev == 's' && ch in "dxz") return true
         if (prev == 'x' && ch in "czds") return true

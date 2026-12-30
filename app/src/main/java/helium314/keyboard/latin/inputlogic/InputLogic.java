@@ -1302,8 +1302,9 @@ public final class InputLogic {
                 commitChosenWord(settingsValues, expandedShortcutMatch.getExpandedText(), null,
                         LastComposedWord.COMMIT_TYPE_DECIDED_WORD, separator);
             } else {
-                VietTelexHooks.finishBoundary(mWordComposer, mConnection, settingsValues, true, Constants.CODE_SPACE == codePoint,
-                        KeyboardSwitcher.getInstance().getKeyboard());
+                final boolean allowSlipFix = codePoint != '=';
+                VietTelexHooks.finishBoundary(mWordComposer, mConnection, settingsValues, allowSlipFix,
+                        Constants.CODE_SPACE == codePoint, KeyboardSwitcher.getInstance().getKeyboard());
                 if (settingsValues.mAutoCorrectEnabled && ! isInlineEmojiSearchAction()
                         && !VietTelexHooks.hasPendingSlipFix(mWordComposer)) {
                     final String separator = shouldAvoidSendingCode ? LastComposedWord.NOT_A_SEPARATOR
@@ -1920,6 +1921,9 @@ public final class InputLogic {
             return;
         boolean wasAutoCapitalized = mWordComposer.wasAutoCapitalized() && !mWordComposer.isMostlyCaps();
         String word = StringUtilsKt.stripTrailingSeparatorsAndConnectors(suggestion, settingsValues.mSpacingAndPunctuations);
+        if (VietTelexHooks.shouldSkipUserHistory(word, settingsValues)) {
+            return;
+        }
         if (settingsValues.mIncognitoModeEnabled) {
             // don't add to history, but still adjust confidences
             // otherwise incognito input fields can be very annoying when the wrong language is active
@@ -1998,7 +2002,7 @@ public final class InputLogic {
                 if (suggestedWords.size() > 1 || typedWordString.length() <= 1) {
                     holder.set(suggestedWords);
                 } else {
-                    holder.set(retrieveOlderSuggestions(typedWordInfo, mSuggestedWords));
+                    holder.set(retrieveOlderSuggestions(typedWordInfo, mSuggestedWords, getDictionaryFacilitatorLocale()));
                 }
             }
         ));
@@ -2512,7 +2516,7 @@ public final class InputLogic {
         }
         mConnection.deleteTextBeforeCursor(expected.length());
         mConnection.commitText(pending.getOriginalWord(), 1);
-        VietTelexHooks.clearPendingSlipUndo(mWordComposer);
+        VietTelexHooks.markUndoImmunity(mWordComposer, pending.getOriginalWord());
         return true;
     }
 
@@ -2540,12 +2544,18 @@ public final class InputLogic {
      * @param previousSuggestedWords The previously suggested words.
      * @return Obsolete suggestions with the newly typed word.
      */
-    static SuggestedWords retrieveOlderSuggestions(SuggestedWordInfo typedWordInfo,
+    public static SuggestedWords retrieveOlderSuggestions(SuggestedWordInfo typedWordInfo,
             SuggestedWords previousSuggestedWords) {
+        return retrieveOlderSuggestions(typedWordInfo, previousSuggestedWords, null);
+    }
+
+    public static SuggestedWords retrieveOlderSuggestions(SuggestedWordInfo typedWordInfo,
+            SuggestedWords previousSuggestedWords, @Nullable Locale locale) {
         SuggestedWords oldSuggestedWords = previousSuggestedWords instanceof PunctuationSuggestions
                 ? SuggestedWords.getEmptyInstance() : previousSuggestedWords;
         List<SuggestedWordInfo> typedWordAndPreviousSuggestions =
                 SuggestedWords.getTypedWordAndPreviousSuggestions(typedWordInfo, oldSuggestedWords);
+        VietTelexHooks.filterObsoleteSuggestions(typedWordInfo, typedWordAndPreviousSuggestions, locale);
         return new SuggestedWords(typedWordAndPreviousSuggestions, null, typedWordInfo, false,
             false, true, oldSuggestedWords.getInputStyle(), SuggestedWords.NOT_A_SEQUENCE_NUMBER);
     }
