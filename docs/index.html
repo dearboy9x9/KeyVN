@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>KeyVN — Bàn phím Tiếng Việt tối giản &amp; AI cho Android</title>
+  <meta name="description" content="Gõ tiếng Việt chuẩn iOS, tính tiền chốt đơn ngay trong Zalo, gõ tắt 1 chạm — Miễn phí &amp; 0 quảng cáo. Tải APK KeyVN chính thức cho Android.">
+  <meta name="theme-color" content="#2563EB" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0B1120" media="(prefers-color-scheme: dark)">
+  <link rel="canonical" href="https://dearboy9x9.github.io/KeyVN/">
+
+  <!-- Icons -->
+  <link rel="icon" type="image/png" href="assets/icon.png">
+  <link rel="apple-touch-icon" href="assets/icon.png">
+
+  <!-- Open Graph (Zalo / Facebook) -->
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="vi_VN">
+  <meta property="og:site_name" content="KeyVN">
+  <meta property="og:title" content="KeyVN — Bàn phím Tiếng Việt tối giản &amp; AI">
+  <meta property="og:description" content="Gõ tiếng Việt chuẩn iOS, tính tiền chốt đơn ngay trong Zalo, gõ tắt 1 chạm — Miễn phí &amp; 0 quảng cáo.">
+  <meta property="og:url" content="https://dearboy9x9.github.io/KeyVN/">
+  <meta property="og:image" content="https://dearboy9x9.github.io/KeyVN/assets/og-cover.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="KeyVN — Bàn phím Tiếng Việt tối giản và AI cho Android, tính tiền nhanh sau dấu bằng">
+
+  <!-- Twitter / X Card -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="KeyVN — Bàn phím Tiếng Việt tối giản &amp; AI">
+  <meta name="twitter:description" content="Gõ tiếng Việt chuẩn iOS, tính tiền chốt đơn ngay trong Zalo, gõ tắt 1 chạm — Miễn phí &amp; 0 quảng cáo.">
+  <meta name="twitter:image" content="https://dearboy9x9.github.io/KeyVN/assets/og-cover.png">
+
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('keyvn-theme');
+        if (saved === 'light' || saved === 'dark') {
+          document.documentElement.setAttribute('data-theme', saved);
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Chuyển tới nội dung chính</a>
+
+  <!-- 1. In-App WebView Guard Banner (chỉ hiện khi mở trong Zalo / Facebook / Messenger / Instagram) -->
+  <aside id="webview-banner" class="webview-banner" role="region" aria-label="Hướng dẫn mở bằng Chrome" hidden>
+    <div class="webview-banner__inner">
+      <div class="webview-banner__content">
+        <span class="webview-banner__icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="12" y1="8" x2="12" y2="12"></line>
+            <line x1="12" y1="16" x2="12.01" y2="16"></line>
+          </svg>
+        </span>
+        <p id="webview-banner-text" class="webview-banner__text">
+          Đang mở trong ứng dụng chat — bấm <strong>⋯</strong> góc trên rồi chọn <strong>Mở bằng Chrome</strong> để tải APK không lỗi.
+        </p>
+      </div>
+      <button id="copy-link-btn" type="button" class="webview-banner__btn pressable">
+        Sao chép link
+      </button>
+    </div>
+  </aside>
+
+  <!-- Header gọn -->
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand-link" href="#top" aria-label="KeyVN Trang chủ">
+        <img class="brand-link__icon" src="assets/icon.png" alt="" width="32" height="32">
+        <span class="brand-link__name">KeyVN</span>
+      </a>
+      <div class="header-actions">
+        <a class="header-nav-link" href="#huong-dan">Cài đặt</a>
+        <button id="theme-toggle" type="button" class="icon-btn pressable" aria-label="Chuyển giao diện Sáng hoặc Tối" aria-pressed="false">
+          <svg class="icon-sun" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2"></path><path d="M12 20v2"></path>
+            <path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path>
+            <path d="M2 12h2"></path><path d="M20 12h2"></path>
+            <path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path>
+          </svg>
+          <svg class="icon-moon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <!-- 2. Hero Section (trọn trong màn hình đầu điện thoại) -->
+    <section id="top" class="hero container" aria-labelledby="hero-title">
+      <div class="hero-card">
+        <div class="hero-identity">
+          <img class="hero-icon" src="assets/icon.png" alt="Biểu tượng ứng dụng KeyVN" width="80" height="80">
+          <span class="hero-pill">Miễn phí · 0 quảng cáo · Mã nguồn mở</span>
+        </div>
+
+        <h1 id="hero-title" class="hero-title">KeyVN — Bàn phím Tiếng Việt tối giản &amp; AI</h1>
+        <p class="hero-subtitle">
+          Gõ tiếng Việt chuẩn iOS, tính tiền chốt đơn ngay trong Zalo, gõ tắt 1 chạm — Miễn phí &amp; 0 quảng cáo.
+        </p>
+
+        <div class="hero-cta-shell">
+          <a id="primary-download-btn" class="btn-primary pressable" href="https://github.com/dearboy9x9/KeyVN/releases/latest" rel="noopener">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            <span id="primary-download-label">Tải KeyVN (.apk)</span>
+          </a>
+        </div>
+
+        <div class="hero-meta tabular-nums" aria-live="polite">
+          <span id="meta-version" class="meta-chip meta-chip--accent">v1.11.1+</span>
+          <span id="meta-size" class="meta-chip">Đang tải thông tin…</span>
+          <span id="meta-date" class="meta-chip" hidden></span>
+          <span class="meta-chip">Android (arm64-v8a)</span>
+        </div>
+
+        <div class="hero-secondary-links">
+          <a class="text-link" href="https://github.com/dearboy9x9/KeyVN" target="_blank" rel="noopener noreferrer">Xem mã nguồn</a>
+          <span class="link-sep" aria-hidden="true">·</span>
+          <a class="text-link" href="https://github.com/dearboy9x9/KeyVN/releases" target="_blank" rel="noopener noreferrer">Tất cả phiên bản</a>
+          <span class="link-sep" aria-hidden="true">·</span>
+          <a class="text-link" href="#co-gi-moi">Có gì mới</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Mini Interactive Demo -->
+    <section id="dung-thu" class="section container" aria-labelledby="demo-heading">
+      <div class="section-head">
+        <span class="section-eyebrow">Trải nghiệm trực tiếp</span>
+        <h2 id="demo-heading" class="section-title">Chạm thử ngay không cần cài</h2>
+        <p class="section-desc">Chọn một tình huống chốt đơn hoặc gõ tắt bên dưới để xem KeyVN xử lý tức thì ngay trong ô chat.</p>
+      </div>
+
+      <div class="surface-card demo-card">
+        <!-- Chips chọn mẫu với hiệu ứng settle mượt -->
+        <div class="demo-chips-shell" role="tablist" aria-label="Mẫu dùng thử KeyVN">
+          <div id="demo-slider" class="demo-slider" aria-hidden="true"></div>
+          <button type="button" class="demo-chip pressable is-active" role="tab" aria-selected="true" data-demo="court" id="tab-court" aria-controls="demo-stage">
+            Tiền giờ sân
+          </button>
+          <button type="button" class="demo-chip pressable" role="tab" aria-selected="false" data-demo="badminton" id="tab-badminton" aria-controls="demo-stage">
+            Cước &amp; gen
+          </button>
+          <button type="button" class="demo-chip pressable" role="tab" aria-selected="false" data-demo="hotel" id="tab-hotel" aria-controls="demo-stage">
+            Chốt phòng
+          </button>
+          <button type="button" class="demo-chip pressable" role="tab" aria-selected="false" data-demo="shortcut" id="tab-shortcut" aria-controls="demo-stage">
+            Gõ tắt stk
+          </button>
+        </div>
+
+        <!-- Khung mô phỏng ô chat -->
+        <div id="demo-stage" class="demo-stage" role="tabpanel" aria-labelledby="tab-court">
+          <div class="demo-stage__top">
+            <span class="demo-app-badge">
+              <span class="status-dot" aria-hidden="true"></span>
+              Ô chat Zalo · KeyVN đang bật
+            </span>
+            <button id="demo-replay-btn" type="button" class="demo-mini-btn pressable">
+              Chạy lại
+            </button>
+          </div>
+
+          <div class="demo-input-box" aria-live="polite">
+            <div class="demo-input-line">
+              <span id="demo-typed" class="demo-typed"></span><span id="demo-result" class="demo-result tabular-nums"></span><span class="demo-cursor" aria-hidden="true"></span>
+            </div>
+          </div>
+
+          <!-- Thanh trạng thái & thao tác tương tác neo theo kết quả -->
+          <div class="demo-feedback-bar">
+            <div id="demo-status-pill" class="demo-status-pill tabular-nums"></div>
+            <div id="demo-actions" class="demo-actions"></div>
+          </div>
+          <p id="demo-note" class="demo-note"></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. 4 Điểm nổi bật chạm đúng nỗi đau -->
+    <section id="tinh-nang" class="section container" aria-labelledby="features-heading">
+      <div class="section-head">
+        <span class="section-eyebrow">Gõ nhanh · Ít thao tác thừa</span>
+        <h2 id="features-heading" class="section-title">4 điểm khiến bạn muốn đổi bàn phím ngay</h2>
+      </div>
+
+      <div class="features-grid">
+        <article class="feature-card">
+          <div class="feature-icon" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect width="16" height="20" x="4" y="2" rx="2"></rect>
+              <line x1="8" x2="16" y1="6" y2="6"></line>
+              <line x1="16" x2="16" y1="14" y2="18"></line>
+              <path d="M16 10h.01"></path><path d="M12 10h.01"></path><path d="M8 10h.01"></path>
+              <path d="M12 14h.01"></path><path d="M8 14h.01"></path>
+              <path d="M12 18h.01"></path><path d="M8 18h.01"></path>
+            </svg>
+          </div>
+          <h3 class="feature-title">Tính tiền bán hàng 7 ngành sau dấu =</h3>
+          <p class="feature-desc">
+            Gõ thẳng đơn cầu lông, khách sạn, đồ ăn, tạp hóa, điện thoại hay USDT ngay trong ô chat. Tự bỏ qua mã hàng (<code>66u</code>, <code>2411</code>, <code>16 pro</code>), tự copy số trơn vào Clipboard và tự tính lại sau 1 giây khi sửa.
+          </p>
+        </article>
+
+        <article class="feature-card">
+          <div class="feature-icon" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+            </svg>
+          </div>
+          <h3 class="feature-title">Gõ tắt nhanh ngay trên thanh công cụ</h3>
+          <p class="feature-desc">
+            Lưu sẵn số tài khoản ngân hàng, địa chỉ giao hàng, câu chào chốt đơn. Chỉ cần gõ <code>stk</code> + dấu cách là bung trọn thông tin; bấm 1 phím Backspace để hoàn tác tức thì nếu chưa muốn bung.
+          </p>
+        </article>
+
+        <article class="feature-card">
+          <div class="feature-icon" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect width="20" height="16" x="2" y="4" rx="2"></rect>
+              <path d="M6 8h.001"></path><path d="M10 8h.001"></path><path d="M14 8h.001"></path><path d="M18 8h.001"></path>
+              <path d="M8 12h.001"></path><path d="M12 12h.001"></path><path d="M16 12h.001"></path>
+              <path d="M7 16h10"></path>
+            </svg>
+          </div>
+          <h3 class="feature-title">Telex sửa trượt phím &amp; phím cơ thật</h3>
+          <p class="feature-desc">
+            Bỏ dấu tự do chuẩn iOS, vá trượt phím 5 tầng ngoại tuyến (&lt;2ms), tự bảo vệ từ tiếng Anh &amp; từ viết tắt chat, đi kèm tiếng phím cơ thật <strong>Leobog HI8SE</strong> êm tai.
+          </p>
+        </article>
+
+        <article class="feature-card">
+          <div class="feature-icon" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m5 8 6 6"></path><path d="m4 14 6-6 2-3"></path>
+              <path d="M2 5h12"></path><path d="M7 2h1"></path>
+              <path d="m22 22-5-10-5 10"></path><path d="M14 18h6"></path>
+            </svg>
+          </div>
+          <h3 class="feature-title">Dịch 6 chiều &amp; AI Gemini dùng key riêng</h3>
+          <p class="feature-desc">
+            Dịch trực tiếp <strong>Việt ⇄ Anh ⇄ Trung</strong> ngay trên thanh công cụ bàn phím, kèm nút <strong>✨ AI Sửa chính tả</strong> dùng Gemini API Key cá nhân (mất mạng vẫn sửa nhanh ngoại tuyến).
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <!-- 5. Cam kết Bảo mật 3 Không -->
+    <section id="bao-mat" class="section container" aria-labelledby="privacy-heading">
+      <div class="surface-card privacy-card">
+        <div class="privacy-head">
+          <div class="privacy-badge" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path>
+              <path d="m9 12 2 2 4-4"></path>
+            </svg>
+          </div>
+          <div>
+            <span class="section-eyebrow">Cam kết bảo mật</span>
+            <h2 id="privacy-heading" class="section-title">3 Không — Minh bạch 100%</h2>
+          </div>
+        </div>
+
+        <ul class="privacy-list">
+          <li class="privacy-item">
+            <span class="privacy-check" aria-hidden="true">1</span>
+            <div>
+              <strong>Không quảng cáo</strong>
+              <p>Miễn phí trọn đời, không banner, không pop-up hay theo dõi hành vi khi bạn đang nhắn tin.</p>
+            </div>
+          </li>
+          <li class="privacy-item">
+            <span class="privacy-check" aria-hidden="true">2</span>
+            <div>
+              <strong>Không thu thập phím gõ hay mật khẩu</strong>
+              <p>Lõi Telex, gõ tắt và tính tiền chạy <strong>100% ngoại tuyến</strong> trên thiết bị. Không gửi dữ liệu gõ phím về bất kỳ máy chủ nào.</p>
+            </div>
+          </li>
+          <li class="privacy-item">
+            <span class="privacy-check" aria-hidden="true">3</span>
+            <div>
+              <strong>Mã nguồn mở công khai trên GitHub</strong>
+              <p>
+                Mọi dòng mã đều mở theo giấy phép GPL-3.0 để cộng đồng kiểm chứng tại
+                <a class="inline-link" href="https://github.com/dearboy9x9/KeyVN" target="_blank" rel="noopener noreferrer">dearboy9x9/KeyVN</a>.
+              </p>
+            </div>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- 6. Hướng dẫn cài đặt 3 bước + Changelog mới nhất -->
+    <section id="huong-dan" class="section container" aria-labelledby="install-heading">
+      <div class="section-head">
+        <span class="section-eyebrow">Chưa tới 1 phút</span>
+        <h2 id="install-heading" class="section-title">Cài đặt dễ dàng trong 3 bước</h2>
+        <p class="section-desc">Không cần xóa bàn phím cũ. Nâng cấp bản mới sẽ giữ nguyên toàn bộ từ gõ tắt và cài đặt cá nhân.</p>
+      </div>
+
+      <ol class="steps-grid">
+        <li class="step-card">
+          <span class="step-num tabular-nums" aria-hidden="true">1</span>
+          <h3 class="step-title">Tải tệp KeyVN (.apk)</h3>
+          <p class="step-desc">Bấm nút tải ngay trên trang này. Nếu đang mở từ Zalo hoặc Facebook, hãy chọn <strong>Mở bằng Chrome</strong> trước khi tải.</p>
+        </li>
+        <li class="step-card">
+          <span class="step-num tabular-nums" aria-hidden="true">2</span>
+          <h3 class="step-title">Cho phép cài từ trình duyệt</h3>
+          <p class="step-desc">Mở tệp <code>.apk</code> vừa tải. Nếu Android hỏi quyền cài ứng dụng không xác định, gạt bật cho trình duyệt rồi bấm <strong>Cài đặt</strong>.</p>
+        </li>
+        <li class="step-card">
+          <span class="step-num tabular-nums" aria-hidden="true">3</span>
+          <h3 class="step-title">Bật KeyVN làm mặc định</h3>
+          <p class="step-desc">Mở ứng dụng <strong>KeyVN</strong> và làm theo 2 chạm bật bàn phím. Bàn phím cũ vẫn giữ nguyên, bạn có thể đổi qua lại bất kỳ lúc nào.</p>
+        </li>
+      </ol>
+
+      <!-- Changelog mới nhất từ GitHub Releases -->
+      <article id="co-gi-moi" class="surface-card changelog-card" aria-labelledby="changelog-heading">
+        <div class="changelog-head">
+          <div>
+            <span class="section-eyebrow">Phát hành mới nhất</span>
+            <h3 id="changelog-heading" class="changelog-title">Có gì mới ở bản mới nhất</h3>
+          </div>
+          <span id="changelog-badge" class="meta-chip meta-chip--accent tabular-nums">Đang tải…</span>
+        </div>
+
+        <div id="changelog-body" class="changelog-body" aria-live="polite">
+          <p class="changelog-placeholder">Đang lấy ghi chú phát hành tiếng Việt mới nhất từ GitHub Releases…</p>
+        </div>
+
+        <div class="changelog-footer">
+          <a id="secondary-download-btn" class="btn-secondary pressable" href="https://github.com/dearboy9x9/KeyVN/releases/latest" rel="noopener">
+            Tải ngay bản mới nhất (.apk)
+          </a>
+          <a id="release-notes-link" class="text-link" href="https://github.com/dearboy9x9/KeyVN/releases/latest" target="_blank" rel="noopener noreferrer">
+            Xem chi tiết trên GitHub →
+          </a>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <footer class="site-footer container">
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <img src="assets/icon.png" alt="" width="24" height="24">
+        <span><strong>KeyVN</strong> · Giấy phép GPL-3.0</span>
+      </div>
+      <div class="footer-links">
+        <a class="text-link" href="https://github.com/dearboy9x9/KeyVN" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <span class="link-sep" aria-hidden="true">·</span>
+        <a class="text-link" href="https://github.com/dearboy9x9/KeyVN/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+        <span class="link-sep" aria-hidden="true">·</span>
+        <a class="text-link" href="https://github.com/dearboy9x9/KeyVN/issues" target="_blank" rel="noopener noreferrer">Góp ý &amp; Báo lỗi</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Toast thông báo nhẹ khi sao chép link / copy demo -->
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

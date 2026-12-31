@@ -5,9 +5,17 @@
 </p>
 
 <p align="center">
+  <a href="https://dearboy9x9.github.io/KeyVN/">
+    <img src="https://img.shields.io/badge/Trang%20t%E1%BA%A3i%20nhanh-T%E1%BA%A3i%20KeyVN%201%20ch%E1%BA%A1m-2563EB?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Trang tải nhanh KeyVN 1 chạm">
+  </a>
+  &nbsp;
   <a href="https://github.com/dearboy9x9/KeyVN/releases/latest">
     <img src="https://img.shields.io/badge/Download-T%E1%BA%A3i%20KeyVN%20m%E1%BB%9Bi%20nh%E1%BA%A5t%20(APK)-007AFF?style=for-the-badge&logo=android&logoColor=white" alt="Tải KeyVN mới nhất">
   </a>
+</p>
+
+<p align="center">
+  👉 <strong>Trang tải nhanh &amp; dùng thử trực tiếp trên điện thoại:</strong> <a href="https://dearboy9x9.github.io/KeyVN/">https://dearboy9x9.github.io/KeyVN/</a>
 </p>
 
 <p align="center">
